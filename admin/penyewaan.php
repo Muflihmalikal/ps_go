@@ -27,6 +27,42 @@ function sync_unit_status(PDO $pdo, array $unitIds, string $preferState = 'terse
     }
 }
 
+/** Kode pesanan berformat P2B-20261128-0007. */
+function kode_pesanan_valid(string $kode): bool
+{
+    return (bool)preg_match('/^[A-Z0-9]{2,5}-\d{8}-\d{4,}$/', $kode);
+}
+
+/** Kode yang discan/diketik harus sama persis dengan id_sewa (beda huruf besar-kecil dan spasi tepi diabaikan). */
+function kode_cocok(string $input, string $idSewa): bool
+{
+    return hash_equals(strtoupper($idSewa), strtoupper(trim($input)));
+}
+
+/** Catat jejak verifikasi petugas. Kegagalan audit tidak boleh membatalkan proses utama (pakai savepoint). */
+function catat_audit(PDO $pdo, ?int $idUser, string $aksi, string $idSewa, array $detail): void
+{
+    try {
+        $pdo->exec('SAVEPOINT audit_sewa');
+        $stmt = $pdo->prepare(
+            'INSERT INTO audit_log (id_user, aksi, tabel, id_target, detail, ip)
+             VALUES (:u, :a, :t, :i, CAST(:d AS jsonb), :ip)'
+        );
+        $stmt->execute([
+            'u' => $idUser, 'a' => $aksi, 't' => 'penyewaan', 'i' => $idSewa,
+            'd' => json_encode($detail, JSON_UNESCAPED_UNICODE), 'ip' => client_ip(),
+        ]);
+        $pdo->exec('RELEASE SAVEPOINT audit_sewa');
+    } catch (PDOException $e) {
+        error_log('audit_log gagal: ' . $e->getMessage());
+        try {
+            $pdo->exec('ROLLBACK TO SAVEPOINT audit_sewa');
+        } catch (PDOException $e2) {
+            // transaksi utama tetap dilanjutkan
+        }
+    }
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$branchId || !verify_csrf_token()) {
         admin_flash(!$branchId ? $branchError : 'Form kedaluwarsa. Muat ulang halaman, lalu coba lagi.');
@@ -36,6 +72,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $action   = (string)($_POST['action'] ?? '');
     $rentalId = trim((string)($_POST['id_sewa'] ?? ''));
+    $via      = ($_POST['via'] ?? '') === 'scan' ? 'scan' : 'manual';   // hanya untuk jejak audit
 
     try {
         // 1. TAMBAH SEWA DI TEMPAT (WALK-IN / PELANGGAN TERDAFTAR)
@@ -168,8 +205,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             // 2. VERIFIKASI PEMBAYARAN & JAMINAN
         } elseif ($action === 'verify') {
-            if (empty($_POST['confirm_payment']) || empty($_POST['confirm_guarantee'])) {
-                throw new InvalidArgumentException('Konfirmasi pembayaran dan jaminan wajib dicentang.');
+            if (empty($_POST['confirm_payment'])) {
+                throw new InvalidArgumentException('Konfirmasi pembayaran wajib dicentang.');
             }
 
             $pdo->beginTransaction();
@@ -186,6 +223,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $payment = $payStmt->fetch();
             if (!$payment || $payment['status_bayar'] === 'ditolak') {
                 throw new InvalidArgumentException('Data pembayaran pesanan tidak valid atau sudah ditolak.');
+            }
+
+            // Transfer / QRIS: bukti wajib sudah diunggah dan diperiksa petugas. Tunai tidak punya bukti.
+            $metodeBayar = strtolower((string)($payment['metode_pembayaran'] ?? ''));
+            if (in_array($metodeBayar, ['transfer', 'qris'], true)) {
+                if (empty($payment['file_bukti'])) {
+                    throw new InvalidArgumentException('Bukti pembayaran belum diunggah pelanggan, jadi pesanan belum bisa diverifikasi.');
+                }
+                if (empty($_POST['confirm_bukti'])) {
+                    throw new InvalidArgumentException('Periksa bukti pembayaran lalu centang konfirmasinya.');
+                }
             }
 
             // Cek apakah unit sudah dialokasikan saat checkout pelanggan; jika belum, alokasikan sekarang
@@ -227,7 +275,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $nextStatus = $booking['tipe_layanan'] === 'delivery' ? 'diantar' : 'siap';
             $update = $pdo->prepare(
                 "UPDATE penyewaan
-                 SET status_sewa = :status, status_verifikasi_jaminan = 'terverifikasi', id_operator = :operator
+                 SET status_sewa = :status, id_operator = :operator
                  WHERE id_sewa = :id AND id_cabang = :branch"
             );
             $update->execute([
@@ -252,6 +300,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             sync_unit_status($pdo, $allocatedUnits, 'disewa');
+            catat_audit($pdo, (int)$user['id_user'], 'verifikasi_bayar', $rentalId, [
+                'via' => $via, 'metode' => $metodeBayar, 'bukti_diperiksa' => !empty($_POST['confirm_bukti']),
+                'total' => $payment['total_tagihan'] ?? null,
+            ]);
             $pdo->commit();
             admin_flash('Pesanan diverifikasi. Status: ' . ($nextStatus === 'diantar' ? 'Sedang diantar' : 'Siap diambil') . '.');
 
@@ -265,15 +317,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new InvalidArgumentException('Pesanan tidak ditemukan.');
             }
 
-            if ($booking['status_sewa'] === 'diantar' && $booking['tipe_layanan'] === 'delivery') {
+            $serahkan   = !empty($_POST['serahkan']);   // dikirim modal Serah Terima (bukan tombol "Konfirmasi Sampai")
+            $isDelivery = $booking['tipe_layanan'] === 'delivery';
+
+            if ($booking['status_sewa'] === 'diantar' && $isDelivery && !$serahkan) {
                 $pdo->prepare("UPDATE penyewaan SET status_sewa = 'sampai' WHERE id_sewa = :id AND id_cabang = :branch")
                     ->execute(['id' => $rentalId, 'branch' => $branchId]);
                 $pdo->prepare("UPDATE delivery_info SET status_delivery = 'sudah_sampai' WHERE id_sewa = :id")
                     ->execute(['id' => $rentalId]);
                 $message = 'Kedatangan unit dicatat. Aktifkan sewa setelah diterima pelanggan.';
-            } elseif (in_array($booking['status_sewa'], ['siap', 'sampai'], true)) {
-                if ($booking['status_verifikasi_jaminan'] !== 'terverifikasi') {
-                    throw new InvalidArgumentException('Jaminan belum terverifikasi.');
+            } elseif (in_array($booking['status_sewa'], ['siap', 'sampai'], true) || ($booking['status_sewa'] === 'diantar' && $isDelivery && $serahkan)) {
+                // Pelanggan harus cocok dengan pesanan: kode dari barcode/QR pelanggan = id pesanan (terisi otomatis bila discan).
+                if ($booking['tipe_layanan'] !== 'ditempat' && !kode_cocok((string)($_POST['kode_pesanan'] ?? ''), $booking['id_sewa'])) {
+                    throw new InvalidArgumentException('Kode pesanan tidak cocok. Minta pelanggan menunjukkan kode pesanannya (QR/barcode), lalu scan atau ketik ulang.');
+                }
+                if (empty($_POST['confirm_identitas'])) {
+                    throw new InvalidArgumentException('Centang dulu bahwa nama pada identitas asli sesuai dengan nama pemesan.');
+                }
+                // Jaminan asli (KTP/SIM) diterima langsung saat serah terima; sistem hanya mencatat konfirmasinya.
+                if ($booking['status_verifikasi_jaminan'] !== 'terverifikasi' && empty($_POST['confirm_guarantee'])) {
+                    throw new InvalidArgumentException('Konfirmasi dulu bahwa jaminan asli sudah diterima dari pelanggan.');
+                }
+                if (empty($_POST['confirm_unit'])) {
+                    throw new InvalidArgumentException('Centang dulu bahwa unit dan kelengkapannya sudah dicek bersama pelanggan.');
                 }
                 $paySt = $pdo->prepare('SELECT status_bayar FROM pembayaran WHERE id_sewa = :id');
                 $paySt->execute(['id' => $rentalId]);
@@ -281,19 +347,52 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new InvalidArgumentException('Pembayaran belum lunas.');
                 }
 
+                // Masa sewa dimulai SEKARANG, bukan sesuai jadwal pesanan. Pastikan unit yang sama tidak
+                // sedang dipegang pesanan lain pada rentang waktu baru itu (kalau bentrok, database menolak).
+                $bentrok = $pdo->prepare(
+                    "SELECT pu.id_sewa, up.kode_barcode, pu.waktu_kembali_rencana
+                       FROM penyewaan_unit pu
+                       JOIN unit_ps up ON up.id_unit = pu.id_unit
+                       JOIN penyewaan me ON me.id_sewa = :me
+                      WHERE pu.id_unit IN (SELECT id_unit FROM penyewaan_unit WHERE id_sewa = :own)
+                        AND pu.id_sewa <> :other
+                        AND pu.aktif
+                        AND pu.waktu_mulai < CURRENT_TIMESTAMP + (me.waktu_kembali_rencana - me.waktu_mulai)
+                        AND pu.waktu_kembali_rencana > CURRENT_TIMESTAMP
+                      ORDER BY pu.waktu_kembali_rencana DESC
+                      LIMIT 1"
+                );
+                $bentrok->execute(['me' => $rentalId, 'own' => $rentalId, 'other' => $rentalId]);
+                if ($tabrakan = $bentrok->fetch()) {
+                    throw new InvalidArgumentException(
+                        'Unit ' . $tabrakan['kode_barcode'] . ' masih dipakai pesanan ' . $tabrakan['id_sewa'] .
+                        ' sampai ' . admin_format_datetime($tabrakan['waktu_kembali_rencana']) .
+                        '. Serahkan setelah unit dikembalikan, atau alokasikan unit lain.'
+                    );
+                }
+
                 // Trigger trg_penyewaan_sinkron_unit akan otomatis menyelaraskan waktu di penyewaan_unit
                 $update = $pdo->prepare(
                     "UPDATE penyewaan
-                     SET status_sewa = 'aktif',
+                     SET status_sewa = 'aktif', status_verifikasi_jaminan = 'terverifikasi',
                          waktu_mulai = CURRENT_TIMESTAMP,
                          waktu_kembali_rencana = CURRENT_TIMESTAMP + (waktu_kembali_rencana - waktu_mulai)
                      WHERE id_sewa = :id AND id_cabang = :branch"
                 );
                 $update->execute(['id' => $rentalId, 'branch' => $branchId]);
 
+                if ($isDelivery) {   // diserahkan langsung dari "Sedang Diantar" = otomatis tercatat sudah tiba
+                    $pdo->prepare("UPDATE delivery_info SET status_delivery = 'sudah_sampai' WHERE id_sewa = :id")
+                        ->execute(['id' => $rentalId]);
+                }
+
                 $allocStmt = $pdo->prepare('SELECT id_unit FROM penyewaan_unit WHERE id_sewa = :id');
                 $allocStmt->execute(['id' => $rentalId]);
                 sync_unit_status($pdo, $allocStmt->fetchAll(PDO::FETCH_COLUMN), 'disewa');
+                catat_audit($pdo, (int)$user['id_user'], 'serah_terima', $rentalId, [
+                    'via' => $via, 'kode_dicocokkan' => $booking['tipe_layanan'] !== 'ditempat',
+                    'cek' => ['identitas', 'jaminan', 'unit'],
+                ]);
                 $message = 'Unit diserahkan dan masa sewa telah diaktifkan.';
             } else {
                 throw new InvalidArgumentException('Tahap pesanan ini tidak dapat dilanjutkan.');
@@ -321,6 +420,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if (!$booking || !in_array($booking['status_sewa'], ['aktif', 'habis', 'terlambat'], true)) {
                 throw new InvalidArgumentException('Pesanan tidak aktif atau sudah ditutup.');
+            }
+
+            // Menerima unit kembali: pelanggan harus cocok dengan pesanan dan pemeriksaan wajib dicentang.
+            if ($booking['tipe_layanan'] !== 'ditempat' && !kode_cocok((string)($_POST['kode_pesanan'] ?? ''), $booking['id_sewa'])) {
+                throw new InvalidArgumentException('Kode pesanan tidak cocok. Scan atau ketik ulang kode dari pelanggan sebelum menerima unit.');
+            }
+            if (empty($_POST['confirm_unit'])) {
+                throw new InvalidArgumentException('Centang dulu bahwa unit yang dikembalikan sesuai pesanan dan kelengkapannya sudah dicek.');
+            }
+            if ($booking['status_verifikasi_jaminan'] === 'terverifikasi' && empty($_POST['confirm_jaminan_kembali'])) {
+                throw new InvalidArgumentException('Konfirmasi dulu bahwa jaminan asli sudah dikembalikan ke pelanggan.');
             }
 
             $allocStmt = $pdo->prepare('SELECT id_unit FROM penyewaan_unit WHERE id_sewa = :id');
@@ -360,6 +470,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $fine->execute(['id' => $rentalId, 'hours' => $lateHours, 'total' => $totalDenda]);
             }
 
+            catat_audit($pdo, (int)$user['id_user'], 'terima_unit', $rentalId, [
+                'via' => $via, 'kondisi' => $condition, 'kode_dicocokkan' => $booking['tipe_layanan'] !== 'ditempat',
+                'terlambat_jam' => $lateHours,
+            ]);
             $pdo->commit();
             admin_flash('Check-Out berhasil.' . ($lateHours > 0 ? ' Denda keterlambatan: ' . $lateHours . ' jam (Rp ' . number_format($lateHours * $rateDenda, 0, ',', '.') . ').' : ''));
 
@@ -406,7 +520,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } catch (PDOException $exception) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         error_log('Proses penyewaan admin gagal: ' . $exception->getMessage());
-        admin_flash('Proses gagal disimpan. Periksa ketersediaan unit atau integritas jadwal, lalu coba lagi.');
+        admin_flash(
+            ($exception->errorInfo[0] ?? '') === '23P01'
+                ? 'Jadwal unit bentrok dengan pesanan lain. Periksa kolom Jadwal / Sisa pesanan yang masih memakai unit yang sama.'
+                : 'Proses gagal disimpan. Periksa ketersediaan unit atau integritas jadwal, lalu coba lagi.'
+        );
     }
 
     header('Location: ' . $returnUrl);
@@ -482,8 +600,8 @@ if ($branchId) {
                 u.nama AS nama_pelanggan, u.no_wa, u.is_walkin,
                 paket.nama_paket, paket.kategori, paket.denda_per_jam,
                 pembayaran.status_bayar, pembayaran.metode_pembayaran, pembayaran.total_tagihan,
-                pembayaran.file_bukti, pembayaran.nama_pengirim, pembayaran.bank_asal,
-                delivery_info.alamat_tujuan, delivery_info.ongkir,
+                pembayaran.file_bukti, pembayaran.nama_pengirim, pembayaran.bank_asal, pembayaran.waktu_bayar,
+                delivery_info.alamat_tujuan, delivery_info.kecamatan, delivery_info.patokan, delivery_info.ongkir,
                 alloc.daftar_serial, alloc.daftar_ruang
          FROM penyewaan s
          JOIN users u ON u.id_user = s.id_user
@@ -522,6 +640,15 @@ if ($branchId) {
     );
     $pkgStmt->execute(['branch' => $branchId]);
     $availablePackages = $pkgStmt->fetchAll();
+}
+
+// Kode dari hasil scan: pencarian dipersempit ke satu pesanan; bila tidak ada di cabang ini, beri tahu petugas.
+$scanKode = strtoupper(trim((string)($_GET['scan'] ?? '')));
+if ($scanKode !== '' && !kode_pesanan_valid($scanKode)) {
+    $scanKode = '';
+}
+if ($scanKode !== '' && !$rentals) {
+    admin_flash('Kode pesanan ' . $scanKode . ' tidak ditemukan di cabang ini.');
 }
 
 $isWeekendNow = (int)(new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta')))->format('N') >= 5;
@@ -596,9 +723,14 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
                 <h5 class="fw-bold text-dark m-0">Daftar Penyewaan</h5>
                 <small class="text-muted">Menampilkan maksimal 200 transaksi terbaru cabang ini.</small>
             </div>
-            <button class="btn btn-primary rounded-pill px-3 shadow-sm fw-bold" data-bs-toggle="modal" data-bs-target="#modalTambahSewa">
-                <i class="bi bi-plus-lg me-1"></i> Tambah Sewa (Di Tempat)
-            </button>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-outline-primary rounded-pill px-3 fw-bold" data-bs-toggle="modal" data-bs-target="#modalScan">
+                    <i class="bi bi-upc-scan me-1"></i> Scan Barcode
+                </button>
+                <button class="btn btn-primary rounded-pill px-3 shadow-sm fw-bold" data-bs-toggle="modal" data-bs-target="#modalTambahSewa">
+                    <i class="bi bi-plus-lg me-1"></i> Tambah Sewa (Di Tempat)
+                </button>
+            </div>
         </div>
 
         <div class="card-body p-3 p-md-4">
@@ -725,6 +857,10 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
                                 $payLabel = ucwords(str_replace('_', ' ', $r['status_bayar'] ?? 'belum_bayar'));
                                 $totalVal = (float)($r['total_tagihan'] ?? $r['total_biaya']);
                                 $ongkirVal = (float)($r['ongkir'] ?? 0);
+                                $alamatTampil = $r['alamat_tujuan']
+                                    ? $r['alamat_tujuan'] . ($r['kecamatan'] ? ', ' . $r['kecamatan'] : '') . ($r['patokan'] ? ' (patokan: ' . $r['patokan'] . ')' : '')
+                                    : ($r['tipe_layanan'] === 'ditempat' ? 'Main di tempat' : 'Ambil sendiri di toko');
+                                $metodeRaw = strtolower((string)($r['metode_pembayaran'] ?? ''));
                             ?>
                                 <tr
                                     data-id="<?= admin_escape($r['id_sewa']) ?>"
@@ -738,7 +874,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
                                     data-state-label="<?= admin_escape($statusLabel) ?>"
                                     data-state-badge="<?= admin_escape($statusBadge) ?>"
                                     data-jaminan="<?= admin_escape($r['jenis_jaminan'] ?? '-') ?>"
-                                    data-alamat="<?= admin_escape($r['alamat_tujuan'] ?? ($r['tipe_layanan'] === 'ditempat' ? 'Main di tempat' : 'Ambil sendiri di toko')) ?>"
+                                    data-alamat="<?= admin_escape($alamatTampil) ?>"
                                     data-jam-awal="<?= admin_escape(admin_format_datetime($r['waktu_mulai'])) ?>"
                                     data-jam-habis="<?= admin_escape(admin_format_datetime($r['waktu_kembali_rencana'])) ?>"
                                     data-durasi="<?= (int)$r['durasi'] . ($r['tipe_sewa'] === 'harian' ? ' Hari' : ' Jam') ?>"
@@ -747,7 +883,15 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
                                     data-total="<?= admin_escape(admin_money($totalVal)) ?>"
                                     data-status-bayar="<?= admin_escape($payLabel) ?>"
                                     data-metode-bayar="<?= admin_escape(strtoupper($r['metode_pembayaran'] ?? '-')) ?>"
-                                    data-alasan="<?= admin_escape($r['alasan_penolakan'] ?? '') ?>">
+                                    data-alasan="<?= admin_escape($r['alasan_penolakan'] ?? '') ?>"
+                                    data-bukti="<?= $r['file_bukti'] ? 'bukti.php?id=' . rawurlencode($r['id_sewa']) : '' ?>"
+                                    data-pengirim="<?= admin_escape($r['nama_pengirim'] ?? '') ?>"
+                                    data-bank="<?= admin_escape($r['bank_asal'] ?? '') ?>"
+                                    data-waktu-bayar="<?= admin_escape($r['waktu_bayar'] ? admin_format_datetime($r['waktu_bayar']) : '') ?>"
+                                    data-metode-raw="<?= admin_escape($metodeRaw) ?>"
+                                    data-jaminan-jenis="<?= admin_escape($r['jenis_jaminan'] ?? '') ?>"
+                                    data-jaminan-ok="<?= $r['status_verifikasi_jaminan'] === 'terverifikasi' ? '1' : '0' ?>"
+                                    data-butuh-kode="<?= $r['tipe_layanan'] !== 'ditempat' ? '1' : '0' ?>">
                                     <td class="fw-bold"><?= admin_escape($r['id_sewa']) ?></td>
                                     <td>
                                         <div class="fw-bold text-dark"><?= admin_escape($r['nama_pelanggan']) ?></div>
@@ -795,14 +939,18 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
                                                     <i class="bi bi-x-lg"></i>
                                                 </button>
                                             <?php elseif (in_array($r['status_sewa'], ['diantar', 'siap', 'sampai'], true)): ?>
-                                                <form method="post" action="<?= admin_escape($returnUrl) ?>" class="d-inline">
-                                                    <?= csrf_field() ?>
-                                                    <input type="hidden" name="action" value="advance">
-                                                    <input type="hidden" name="id_sewa" value="<?= admin_escape($r['id_sewa']) ?>">
-                                                    <button type="submit" class="btn btn-sm btn-primary rounded-pill">
-                                                        <?= $r['status_sewa'] === 'diantar' ? 'Konfirmasi Sampai' : 'Serahkan & Mulai' ?>
-                                                    </button>
-                                                </form>
+                                                <?php if ($r['status_sewa'] === 'diantar'): ?>
+                                                    <form method="post" action="<?= admin_escape($returnUrl) ?>" class="d-inline"
+                                                        onsubmit="return confirm('Catat bahwa unit sudah tiba di alamat pelanggan?')">
+                                                        <?= csrf_field() ?>
+                                                        <input type="hidden" name="action" value="advance">
+                                                        <input type="hidden" name="id_sewa" value="<?= admin_escape($r['id_sewa']) ?>">
+                                                        <button type="submit" class="btn btn-sm btn-outline-primary rounded-pill">Konfirmasi Sampai</button>
+                                                    </form>
+                                                <?php endif; ?>
+                                                <button type="button" class="btn btn-sm btn-primary rounded-pill btn-open-handover" data-bs-toggle="modal" data-bs-target="#modalSerahkan">
+                                                    Serahkan &amp; Mulai
+                                                </button>
                                             <?php elseif ($isActiveState): ?>
                                                 <button type="button" class="btn btn-sm btn-primary rounded-pill btn-open-checkout" data-bs-toggle="modal" data-bs-target="#modalCheckout">
                                                     <i class="bi bi-box-arrow-in-down-left me-1"></i> Check-Out
@@ -979,33 +1127,47 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
     </div>
 
     <!-- MODAL 3: CHECK-OUT / SELESAIKAN SEWA -->
+    <style>
+        #scanReader { min-height: 220px; }
+        #scanReader video { width: 100% !important; border-radius: .75rem; }
+        .cek-wajib .form-check-input:disabled + .form-check-label { opacity: .55; }
+    </style>
+
+    <!-- MODAL 3: CHECK-OUT / TERIMA UNIT KEMBALI -->
     <div class="modal fade" id="modalCheckout" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
             <div class="modal-content rounded-4 border-0">
                 <div class="modal-header border-0 pb-0">
-                    <h5 class="modal-title fw-bold">Check-Out <span id="coId" class="text-primary"></span></h5>
+                    <div>
+                        <h5 class="modal-title fw-bold">Terima Unit Kembali <span id="coId" class="text-primary"></span>
+                            <span id="coViaScan" class="badge bg-success-subtle text-success d-none"><i class="bi bi-upc-scan me-1"></i>Dari scan</span>
+                        </h5>
+                        <small class="text-muted">Cocokkan pelanggan dengan pesanan, periksa unit, lalu centang.</small>
+                    </div>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
                 </div>
-                <form method="post" action="<?= admin_escape($returnUrl) ?>">
+                <form method="post" id="formCheckout" action="<?= admin_escape($returnUrl) ?>">
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="finish">
                     <input type="hidden" name="id_sewa" id="coInputId" value="">
+                    <input type="hidden" name="via" id="coVia" value="manual">
                     <div class="modal-body">
                         <table class="table table-borderless table-sm mb-3">
-                            <tr>
-                                <td class="text-muted ps-0">Pelanggan</td>
-                                <td class="text-end fw-semibold" id="coNama"></td>
-                            </tr>
-                            <tr>
-                                <td class="text-muted ps-0">Unit</td>
-                                <td class="text-end fw-semibold" id="coUnit"></td>
-                            </tr>
-                            <tr>
-                                <td class="text-muted ps-0">Batas Kembali</td>
-                                <td class="text-end" id="coRencana"></td>
-                            </tr>
+                            <tr><td class="text-muted ps-0">Pelanggan</td><td class="text-end fw-semibold" id="coNama"></td></tr>
+                            <tr><td class="text-muted ps-0">No. WhatsApp</td><td class="text-end" id="coHp"></td></tr>
+                            <tr><td class="text-muted ps-0">Unit</td><td class="text-end fw-semibold" id="coUnit"></td></tr>
+                            <tr><td class="text-muted ps-0">Serial</td><td class="text-end" id="coSerial"></td></tr>
+                            <tr><td class="text-muted ps-0">Batas Kembali</td><td class="text-end" id="coRencana"></td></tr>
                         </table>
-                        <div class="mb-2">
+
+                        <div id="coKodeWrap" class="mb-3">
+                            <label class="form-label fw-bold small text-muted" for="coKode">Kode pesanan dari pelanggan</label>
+                            <input type="text" class="form-control form-control-lg text-uppercase" id="coKode" name="kode_pesanan"
+                                autocomplete="off" spellcheck="false" placeholder="Scan barcode atau ketik kode">
+                            <div class="small mt-1" id="coKodeStatus"></div>
+                        </div>
+
+                        <div class="mb-3">
                             <label class="form-label fw-bold small text-muted" for="coKondisi">Kondisi Unit Saat Kembali</label>
                             <select class="form-select" id="coKondisi" name="kondisi_unit" required>
                                 <option value="baik" selected>Baik (Unit kembali tersedia)</option>
@@ -1013,65 +1175,193 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
                                 <option value="rusak">Rusak</option>
                             </select>
                         </div>
-                        <small class="text-muted d-block mt-2">Sistem akan otomatis menghitung denda jika keterlambatan melewati toleransi 10 menit (kecuali sewa di tempat).</small>
+
+                        <div class="cek-wajib">
+                            <div class="form-check mb-2">
+                                <input class="form-check-input" type="checkbox" name="confirm_unit" value="1" id="coCekUnit">
+                                <label class="form-check-label" for="coCekUnit">Unit yang dikembalikan sesuai pesanan dan kelengkapannya (stik, kabel, aksesori) sudah dicek</label>
+                            </div>
+                            <div class="form-check" id="coCekJaminanWrap">
+                                <input class="form-check-input" type="checkbox" name="confirm_jaminan_kembali" value="1" id="coCekJaminan">
+                                <label class="form-check-label" for="coCekJaminan"><strong id="coJenisJaminan">KTP/SIM</strong> asli sudah dikembalikan ke pelanggan</label>
+                            </div>
+                        </div>
+                        <small class="text-muted d-block mt-3">Sistem otomatis menghitung denda bila keterlambatan melewati toleransi 10 menit (kecuali sewa di tempat).</small>
                     </div>
                     <div class="modal-footer border-0 pt-0">
                         <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
-                        <button type="submit" class="btn btn-primary rounded-pill px-4">Konfirmasi Check-Out</button>
+                        <button type="submit" id="coSubmit" class="btn btn-primary rounded-pill px-4" disabled>Konfirmasi Check-Out</button>
                     </div>
                 </form>
             </div>
         </div>
     </div>
 
-    <!-- MODAL 4: VERIFIKASI PEMBAYARAN & JAMINAN -->
+    <!-- MODAL 4: VERIFIKASI PEMBAYARAN (bukti wajib tampil dulu) -->
     <div class="modal fade" id="modalVerifikasi" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
             <div class="modal-content rounded-4 border-0">
                 <div class="modal-header border-0 pb-0">
                     <div>
-                        <h5 class="modal-title fw-bold">Verifikasi <span id="vId" class="text-primary"></span></h5>
-                        <small class="text-muted">Unit akan otomatis dialokasikan setelah verifikasi disetujui.</small>
+                        <h5 class="modal-title fw-bold">Verifikasi Pembayaran <span id="vId" class="text-primary"></span>
+                            <span id="vViaScan" class="badge bg-success-subtle text-success d-none"><i class="bi bi-upc-scan me-1"></i>Dari scan</span>
+                        </h5>
+                        <small class="text-muted">Periksa bukti pembayaran dulu. Unit dialokasikan otomatis setelah disetujui.</small>
                     </div>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
                 </div>
-                <form method="post" action="<?= admin_escape($returnUrl) ?>">
+                <form method="post" id="formVerifikasi" action="<?= admin_escape($returnUrl) ?>">
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="verify">
                     <input type="hidden" name="id_sewa" id="vInputId" value="">
+                    <input type="hidden" name="via" id="vVia" value="manual">
                     <div class="modal-body">
-                        <table class="table table-borderless table-sm mb-3">
-                            <tr>
-                                <td class="text-muted ps-0">Pelanggan</td>
-                                <td class="text-end fw-semibold" id="vNama"></td>
-                            </tr>
-                            <tr>
-                                <td class="text-muted ps-0">Layanan</td>
-                                <td class="text-end" id="vLayanan"></td>
-                            </tr>
-                            <tr>
-                                <td class="text-muted ps-0">Total Tagihan</td>
-                                <td class="text-end fw-bold text-primary" id="vTotal"></td>
-                            </tr>
-                            <tr>
-                                <td class="text-muted ps-0">Jaminan</td>
-                                <td class="text-end fw-semibold" id="vJaminan"></td>
-                            </tr>
-                        </table>
-                        <div class="form-check mb-2">
-                            <input class="form-check-input" type="checkbox" name="confirm_payment" value="1" id="vBayar" required>
-                            <label class="form-check-label" for="vBayar">Pembayaran sudah masuk dan nominalnya sesuai</label>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <table class="table table-borderless table-sm mb-0">
+                                    <tr><td class="text-muted ps-0">Pelanggan</td><td class="text-end fw-semibold" id="vNama"></td></tr>
+                                    <tr><td class="text-muted ps-0">No. WhatsApp</td><td class="text-end" id="vHp"></td></tr>
+                                    <tr><td class="text-muted ps-0">Layanan</td><td class="text-end" id="vLayanan"></td></tr>
+                                    <tr><td class="text-muted ps-0">Metode</td><td class="text-end fw-semibold" id="vMetode"></td></tr>
+                                    <tr><td class="text-muted ps-0">Nama Pengirim</td><td class="text-end" id="vPengirim"></td></tr>
+                                    <tr><td class="text-muted ps-0">Bank / Asal</td><td class="text-end" id="vBank"></td></tr>
+                                    <tr><td class="text-muted ps-0">Waktu Bayar</td><td class="text-end" id="vWaktuBayar"></td></tr>
+                                    <tr><td class="text-muted ps-0">Total Tagihan</td><td class="text-end fw-bold text-primary fs-5" id="vTotal"></td></tr>
+                                    <tr><td class="text-muted ps-0">Jaminan</td><td class="text-end fw-semibold" id="vJaminan"></td></tr>
+                                </table>
+                            </div>
+                            <div class="col-md-6">
+                                <div id="vBuktiWrap">
+                                    <div class="small fw-bold text-muted mb-1">Bukti Pembayaran</div>
+                                    <a id="vBuktiLink" target="_blank" rel="noopener" title="Buka ukuran penuh">
+                                        <img id="vBuktiImg" alt="Bukti pembayaran" class="w-100 rounded-3 border bg-light" style="max-height:340px;object-fit:contain">
+                                    </a>
+                                    <div id="vBuktiStatus" class="small mt-1"></div>
+                                </div>
+                                <div id="vTunaiWrap" class="alert alert-info d-none mb-0">
+                                    <i class="bi bi-cash-coin me-1"></i> Pembayaran tunai: tidak ada bukti transfer.
+                                    Terima uang <strong id="vTunaiTotal"></strong> dari pelanggan lebih dulu.
+                                </div>
+                            </div>
                         </div>
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" name="confirm_guarantee" value="1" id="vJamin" required>
-                            <label class="form-check-label" for="vJamin">Jaminan valid dan sesuai identitas pelanggan</label>
+                        <hr>
+                        <div class="cek-wajib">
+                            <div class="form-check mb-2" id="vCekBuktiWrap">
+                                <input class="form-check-input" type="checkbox" name="confirm_bukti" value="1" id="vCekBukti" disabled>
+                                <label class="form-check-label" for="vCekBukti">Bukti pembayaran sudah saya periksa: nominal, nama pengirim, dan tanggalnya sesuai</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="confirm_payment" value="1" id="vBayar" disabled>
+                                <label class="form-check-label" for="vBayar" id="vBayarLabel">Pembayaran sudah masuk dan nominalnya sesuai</label>
+                            </div>
+                        </div>
+                        <small class="text-muted d-block mt-3">
+                            <i class="bi bi-info-circle me-1"></i>Jaminan asli diterima dan dicatat saat serah terima unit (tombol <strong>Serahkan &amp; Mulai</strong>).
+                        </small>
+                    </div>
+                    <div class="modal-footer border-0 pt-0">
+                        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" id="vSubmit" class="btn btn-success rounded-pill px-4" disabled><i class="bi bi-patch-check me-1"></i> Setujui &amp; Verifikasi</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: SERAH TERIMA UNIT (cocokkan kode pesanan + centang pemeriksaan) -->
+    <div class="modal fade" id="modalSerahkan" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+            <div class="modal-content rounded-4 border-0">
+                <div class="modal-header border-0 pb-0">
+                    <div>
+                        <h5 class="modal-title fw-bold">Serah Terima Unit <span id="shId" class="text-primary"></span>
+                            <span id="shViaScan" class="badge bg-success-subtle text-success d-none"><i class="bi bi-upc-scan me-1"></i>Dari scan</span>
+                        </h5>
+                        <small class="text-muted">Cocokkan pelanggan dengan pesanan, lalu centang pemeriksaan sebelum menyerahkan unit.</small>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <form method="post" id="formSerahkan" action="<?= admin_escape($returnUrl) ?>">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="advance">
+                    <input type="hidden" name="serahkan" value="1">
+                    <input type="hidden" name="id_sewa" id="shInputId" value="">
+                    <input type="hidden" name="via" id="shVia" value="manual">
+                    <div class="modal-body">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <table class="table table-borderless table-sm mb-0">
+                                    <tr><td class="text-muted ps-0">Pelanggan</td><td class="text-end fw-bold" id="shNama"></td></tr>
+                                    <tr><td class="text-muted ps-0">No. WhatsApp</td><td class="text-end" id="shHp"></td></tr>
+                                    <tr><td class="text-muted ps-0">Paket / Unit</td><td class="text-end fw-semibold" id="shUnit"></td></tr>
+                                    <tr><td class="text-muted ps-0">Serial</td><td class="text-end" id="shSerial"></td></tr>
+                                    <tr><td class="text-muted ps-0">Layanan</td><td class="text-end" id="shLayanan"></td></tr>
+                                    <tr><td class="text-muted ps-0">Alamat / Lokasi</td><td class="text-end" id="shAlamat"></td></tr>
+                                    <tr><td class="text-muted ps-0">Durasi</td><td class="text-end" id="shDurasi"></td></tr>
+                                    <tr><td class="text-muted ps-0">Pembayaran</td><td class="text-end fw-semibold" id="shBayar"></td></tr>
+                                    <tr><td class="text-muted ps-0">Jaminan dipilih</td><td class="text-end fw-semibold" id="shJaminan"></td></tr>
+                                </table>
+                            </div>
+                            <div class="col-md-6">
+                                <div id="shKodeWrap" class="p-3 rounded-3 border bg-light">
+                                    <label class="form-label fw-bold small text-muted mb-1" for="shKode">Kode pesanan dari pelanggan</label>
+                                    <input type="text" class="form-control form-control-lg text-uppercase" id="shKode" name="kode_pesanan"
+                                        autocomplete="off" spellcheck="false" placeholder="Scan barcode atau ketik kode">
+                                    <div class="small mt-1" id="shKodeStatus"></div>
+                                    <div class="small text-muted mt-2">Minta pelanggan menunjukkan QR/barcode pesanannya. Scan memakai tombol <strong>Scan Barcode</strong> atau scanner USB.</div>
+                                </div>
+                                <div id="shNoticeDiantar" class="alert alert-warning small mt-3 mb-0 d-none">
+                                    <i class="bi bi-truck me-1"></i> Status masih <strong>Sedang Diantar</strong>. Menyerahkan unit sekarang otomatis mencatat bahwa unit sudah tiba.
+                                </div>
+                            </div>
+                        </div>
+                        <hr>
+                        <div class="cek-wajib">
+                            <div class="form-check mb-2">
+                                <input class="form-check-input" type="checkbox" name="confirm_identitas" value="1" id="shCekIdentitas">
+                                <label class="form-check-label" for="shCekIdentitas">Nama pada <strong class="sh-jenis">KTP/SIM</strong> asli sesuai dengan nama pemesan (<strong id="shNama2"></strong>)</label>
+                            </div>
+                            <div class="form-check mb-2" id="shCekJaminanWrap">
+                                <input class="form-check-input" type="checkbox" name="confirm_guarantee" value="1" id="shCekJaminan">
+                                <label class="form-check-label" for="shCekJaminan"><strong class="sh-jenis">KTP/SIM</strong> asli sudah saya terima dan disimpan</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="confirm_unit" value="1" id="shCekUnit">
+                                <label class="form-check-label" for="shCekUnit">Unit <strong id="shSerial2"></strong> beserta kelengkapannya (stik, kabel, aksesori) sudah dicek bersama pelanggan</label>
+                            </div>
                         </div>
                     </div>
                     <div class="modal-footer border-0 pt-0">
                         <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
-                        <button type="submit" class="btn btn-success rounded-pill px-4"><i class="bi bi-patch-check me-1"></i> Setujui & Verifikasi</button>
+                        <button type="submit" id="shSubmit" class="btn btn-primary rounded-pill px-4" disabled><i class="bi bi-box-arrow-up-right me-1"></i> Serahkan &amp; Mulai Sewa</button>
                     </div>
                 </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: SCAN BARCODE -->
+    <div class="modal fade" id="modalScan" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content rounded-4 border-0">
+                <div class="modal-header border-0 pb-0">
+                    <div>
+                        <h5 class="modal-title fw-bold"><i class="bi bi-upc-scan text-primary me-2"></i>Scan Barcode Pesanan</h5>
+                        <small class="text-muted">Arahkan kamera ke QR/barcode di HP pelanggan. Scanner USB: ketik di kolom bawah.</small>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="scanReader" class="rounded-3 overflow-hidden bg-dark"></div>
+                    <div id="scanKamera" class="small text-muted mt-2"></div>
+                    <div class="input-group mt-3">
+                        <span class="input-group-text bg-white"><i class="bi bi-keyboard"></i></span>
+                        <input type="text" id="scanInput" class="form-control text-uppercase" autocomplete="off" spellcheck="false"
+                            placeholder="Kode pesanan, mis. P2B-20261128-0007">
+                        <button type="button" class="btn btn-primary" id="scanCari">Buka</button>
+                    </div>
+                    <div id="scanPesan" class="small mt-2" role="alert"></div>
+                </div>
             </div>
         </div>
     </div>
@@ -1104,8 +1394,15 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
 
 <?php endif; ?>
 
+<!-- Pemindai kamera (QR + CODE128). Versi dikunci dan diverifikasi dengan SRI; kode pesanan tidak dikirim ke pihak ketiga. -->
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"
+    integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+" crossorigin="anonymous"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => {
+        const $ = (id) => document.getElementById(id);
+        const POLA_KODE = /^[A-Z0-9]{2,5}-\d{8}-\d{4,}$/;
+        const bersih = (v) => String(v || '').trim().toUpperCase();
+        const BRANCH_ID = <?= (int)$branchId ?>;
         const rupiah = (n) => 'Rp ' + Math.round(n).toLocaleString('id-ID');
 
         // 1. Kalkulator Otomatis Modal Tambah Sewa
@@ -1164,29 +1461,188 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
             });
         });
 
-        // 3. Pengisian Modal Verifikasi
-        document.querySelectorAll('.btn-open-verify').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const tr = btn.closest('tr');
-                document.getElementById('vId').textContent = tr.dataset.id;
-                document.getElementById('vInputId').value = tr.dataset.id;
-                document.getElementById('vNama').textContent = tr.dataset.nama;
-                document.getElementById('vLayanan').textContent = tr.dataset.layananLabel;
-                document.getElementById('vTotal').textContent = tr.dataset.total;
-                document.getElementById('vJaminan').textContent = tr.dataset.jaminan;
-            });
+        // 3. Verifikasi pembayaran: bukti WAJIB tampil dulu sebelum bisa disetujui
+        const vSt = { butuhBukti: false, buktiMuat: false };
+
+        function cekVerifikasi() {
+            const cekBukti = $('vCekBukti');
+            const bayar = $('vBayar');
+            const bolehCentang = !vSt.butuhBukti || vSt.buktiMuat;
+            cekBukti.disabled = !vSt.butuhBukti || !vSt.buktiMuat;
+            bayar.disabled = !bolehCentang;
+            if (cekBukti.disabled) cekBukti.checked = false;
+            if (bayar.disabled) bayar.checked = false;
+            $('vSubmit').disabled = !(bayar.checked && (!vSt.butuhBukti || cekBukti.checked));
+        }
+
+        function isiVerifikasi(tr) {
+            const d = tr.dataset;
+            $('vId').textContent = d.id;
+            $('vInputId').value = d.id;
+            $('vVia').value = 'manual';
+            $('vViaScan').classList.add('d-none');
+            $('vNama').textContent = d.nama;
+            $('vHp').textContent = d.hp;
+            $('vLayanan').textContent = d.layananLabel;
+            $('vMetode').textContent = d.metodeBayar;
+            $('vPengirim').textContent = d.pengirim || '-';
+            $('vBank').textContent = d.bank || '-';
+            $('vWaktuBayar').textContent = d.waktuBayar || '-';
+            $('vTotal').textContent = d.total;
+            $('vJaminan').textContent = d.jaminan;
+            $('vTunaiTotal').textContent = d.total;
+
+            vSt.butuhBukti = ['transfer', 'qris'].includes(d.metodeRaw);
+            vSt.buktiMuat = false;
+            $('vCekBukti').checked = false;
+            $('vBayar').checked = false;
+            $('vBuktiWrap').classList.toggle('d-none', !vSt.butuhBukti);
+            $('vCekBuktiWrap').classList.toggle('d-none', !vSt.butuhBukti);
+            $('vTunaiWrap').classList.toggle('d-none', vSt.butuhBukti);
+            $('vBayarLabel').textContent = vSt.butuhBukti
+                ? 'Dana sudah masuk ke rekening / QRIS toko dan nominalnya sesuai tagihan'
+                : 'Uang tunai sudah diterima sesuai tagihan';
+
+            const img = $('vBuktiImg');
+            const status = $('vBuktiStatus');
+            img.removeAttribute('src');
+            $('vBuktiLink').removeAttribute('href');
+            if (vSt.butuhBukti) {
+                if (!d.bukti) {
+                    status.className = 'small mt-1 text-danger fw-semibold';
+                    status.textContent = 'Pelanggan belum mengunggah bukti pembayaran. Pesanan belum bisa diverifikasi.';
+                } else {
+                    status.className = 'small mt-1 text-muted';
+                    status.textContent = 'Memuat bukti pembayaran...';
+                    img.onload = () => {
+                        vSt.buktiMuat = true;
+                        status.className = 'small mt-1 text-success fw-semibold';
+                        status.textContent = 'Bukti tampil. Periksa nominal, nama pengirim, dan tanggal. Klik gambar untuk ukuran penuh.';
+                        cekVerifikasi();
+                    };
+                    img.onerror = () => {
+                        status.className = 'small mt-1 text-danger fw-semibold';
+                        status.textContent = 'Bukti tidak dapat ditampilkan. Tolak pesanan atau minta pelanggan mengunggah ulang.';
+                    };
+                    $('vBuktiLink').href = d.bukti;
+                    img.src = d.bukti;
+                }
+            }
+            cekVerifikasi();
+        }
+        document.querySelectorAll('.btn-open-verify').forEach(btn => btn.addEventListener('click', () => isiVerifikasi(btn.closest('tr'))));
+        ['vBayar', 'vCekBukti'].forEach(id => $(id).addEventListener('change', cekVerifikasi));
+        $('modalVerifikasi').addEventListener('hidden.bs.modal', () => $('vBuktiImg').removeAttribute('src'));
+
+        // Status cocok/tidak untuk kolom kode pesanan (dipakai Serah Terima dan Check-Out)
+        function tampilStatusKode(elStatus, nilai, idTarget) {
+            const kode = bersih(nilai);
+            if (kode === '') {
+                elStatus.className = 'small mt-1 text-muted';
+                elStatus.textContent = 'Scan barcode atau ketik kode pesanan dari pelanggan.';
+                return false;
+            }
+            const cocok = kode === idTarget.toUpperCase();
+            elStatus.className = 'small mt-1 fw-semibold ' + (cocok ? 'text-success' : 'text-danger');
+            elStatus.textContent = cocok ? '\u2714 Kode cocok dengan pesanan ' + idTarget : '\u2716 Kode tidak cocok dengan pesanan ini';
+            return cocok;
+        }
+
+        // 3b. Serah terima unit (Serahkan & Mulai)
+        function cekSerahkan() {
+            const m = $('modalSerahkan');
+            const butuhKode = m.dataset.butuhKode === '1';
+            const kodeOk = !butuhKode || tampilStatusKode($('shKodeStatus'), $('shKode').value, m.dataset.id);
+            const jaminanWrapSembunyi = $('shCekJaminanWrap').classList.contains('d-none');
+            const cekOk = $('shCekIdentitas').checked && $('shCekUnit').checked && (jaminanWrapSembunyi || $('shCekJaminan').checked);
+            $('shSubmit').disabled = !(kodeOk && cekOk);
+        }
+
+        function isiSerahkan(tr) {
+            const d = tr.dataset;
+            const m = $('modalSerahkan');
+            m.dataset.id = d.id;
+            m.dataset.butuhKode = d.butuhKode;
+            $('shId').textContent = d.id;
+            $('shInputId').value = d.id;
+            $('shVia').value = 'manual';
+            $('shViaScan').classList.add('d-none');
+            $('shNama').textContent = d.nama;
+            $('shNama2').textContent = d.nama;
+            $('shHp').textContent = d.hp;
+            $('shUnit').textContent = d.unit;
+            $('shSerial').textContent = d.serial;
+            $('shSerial2').textContent = d.serial;
+            $('shLayanan').textContent = d.layananLabel;
+            $('shAlamat').textContent = d.alamat;
+            $('shDurasi').textContent = d.durasi + ' (' + d.jamAwal + ' - ' + d.jamHabis + ')';
+            $('shBayar').textContent = d.statusBayar + ' (' + d.metodeBayar + ') ' + d.total;
+            $('shJaminan').textContent = d.jaminanJenis || '-';
+            m.querySelectorAll('.sh-jenis').forEach(el => { el.textContent = d.jaminanJenis ? d.jaminanJenis : 'KTP/SIM'; });
+
+            $('shKodeWrap').classList.toggle('d-none', d.butuhKode !== '1');
+            $('shKode').value = '';
+            $('shKode').readOnly = false;
+            ['shCekIdentitas', 'shCekJaminan', 'shCekUnit'].forEach(id => { $(id).checked = false; });
+            const sudahTerima = d.jaminanOk === '1';
+            $('shCekJaminanWrap').classList.toggle('d-none', sudahTerima);
+            $('shCekJaminan').disabled = sudahTerima;
+            $('shNoticeDiantar').classList.toggle('d-none', d.state !== 'diantar');
+            cekSerahkan();
+        }
+        document.querySelectorAll('.btn-open-handover').forEach(btn => btn.addEventListener('click', () => isiSerahkan(btn.closest('tr'))));
+        ['shKode', 'shCekIdentitas', 'shCekJaminan', 'shCekUnit'].forEach(id => {
+            $(id).addEventListener('input', cekSerahkan);
+            $(id).addEventListener('change', cekSerahkan);
+        });
+        $('shKode').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });   // scanner USB mengirim Enter
+        $('modalSerahkan').addEventListener('shown.bs.modal', () => {
+            if (!$('shKode').readOnly && $('modalSerahkan').dataset.butuhKode === '1') $('shKode').focus();
         });
 
-        // 4. Pengisian Modal Check-Out
-        document.querySelectorAll('.btn-open-checkout').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const tr = btn.closest('tr');
-                document.getElementById('coId').textContent = tr.dataset.id;
-                document.getElementById('coInputId').value = tr.dataset.id;
-                document.getElementById('coNama').textContent = tr.dataset.nama;
-                document.getElementById('coUnit').textContent = tr.dataset.unit;
-                document.getElementById('coRencana').textContent = tr.dataset.jamHabis;
-            });
+        // 4. Check-Out / terima unit kembali
+        function cekCheckout() {
+            const m = $('modalCheckout');
+            const butuhKode = m.dataset.butuhKode === '1';
+            const kodeOk = !butuhKode || tampilStatusKode($('coKodeStatus'), $('coKode').value, m.dataset.id);
+            const jaminanWrapSembunyi = $('coCekJaminanWrap').classList.contains('d-none');
+            const cekOk = $('coCekUnit').checked && (jaminanWrapSembunyi || $('coCekJaminan').checked);
+            $('coSubmit').disabled = !(kodeOk && cekOk);
+        }
+
+        function isiCheckout(tr) {
+            const d = tr.dataset;
+            const m = $('modalCheckout');
+            m.dataset.id = d.id;
+            m.dataset.butuhKode = d.butuhKode;
+            $('coId').textContent = d.id;
+            $('coInputId').value = d.id;
+            $('coVia').value = 'manual';
+            $('coViaScan').classList.add('d-none');
+            $('coNama').textContent = d.nama;
+            $('coHp').textContent = d.hp;
+            $('coUnit').textContent = d.unit;
+            $('coSerial').textContent = d.serial;
+            $('coRencana').textContent = d.jamHabis;
+            $('coJenisJaminan').textContent = d.jaminanJenis || 'KTP/SIM';
+            $('coKodeWrap').classList.toggle('d-none', d.butuhKode !== '1');
+            $('coKode').value = '';
+            $('coKode').readOnly = false;
+            $('coCekUnit').checked = false;
+            $('coCekJaminan').checked = false;
+            const adaJaminan = d.jaminanOk === '1';
+            $('coCekJaminanWrap').classList.toggle('d-none', !adaJaminan);
+            $('coCekJaminan').disabled = !adaJaminan;
+            cekCheckout();
+        }
+        document.querySelectorAll('.btn-open-checkout').forEach(btn => btn.addEventListener('click', () => isiCheckout(btn.closest('tr'))));
+        ['coKode', 'coCekUnit', 'coCekJaminan'].forEach(id => {
+            $(id).addEventListener('input', cekCheckout);
+            $(id).addEventListener('change', cekCheckout);
+        });
+        $('coKode').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+        $('modalCheckout').addEventListener('shown.bs.modal', () => {
+            if (!$('coKode').readOnly && $('modalCheckout').dataset.butuhKode === '1') $('coKode').focus();
         });
 
         // 5. Pengisian Modal Tolak
@@ -1198,6 +1654,150 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
                 document.getElementById('rjNama').textContent = tr.dataset.nama;
             });
         });
+
+        // 5b. SCAN BARCODE: kamera (QR/CODE128) atau scanner USB. Hasil scan membuka modal yang tepat, data sudah terisi.
+        function tandaiScan(tr) {
+            const st = tr.dataset.state;
+            const id = tr.dataset.id;
+            if (st === 'menunggu') {
+                $('vVia').value = 'scan';
+                $('vViaScan').classList.remove('d-none');
+            } else if (['siap', 'sampai', 'diantar'].includes(st)) {
+                $('shVia').value = 'scan';
+                $('shViaScan').classList.remove('d-none');
+                $('shKode').value = id;          // kode otomatis cocok, petugas tinggal memeriksa dan mencentang
+                $('shKode').readOnly = true;
+                cekSerahkan();
+            } else if (['aktif', 'habis', 'terlambat'].includes(st)) {
+                $('coVia').value = 'scan';
+                $('coViaScan').classList.remove('d-none');
+                $('coKode').value = id;
+                $('coKode').readOnly = true;
+                cekCheckout();
+            }
+        }
+
+        function bukaPesanan(kodeMentah) {
+            const kode = bersih(kodeMentah);
+            if (!POLA_KODE.test(kode)) {
+                $('scanPesan').className = 'small mt-2 text-danger fw-semibold';
+                $('scanPesan').textContent = 'Kode tidak dikenali: ' + String(kodeMentah).slice(0, 40);
+                return false;
+            }
+            const tr = Array.from(document.querySelectorAll('tr[data-id]')).find(t => t.dataset.id.toUpperCase() === kode);
+            if (!tr) {
+                // Tidak ada di daftar yang sedang tampil (terfilter / lewat 200 baris): muat ulang dipersempit ke kode ini.
+                if (new URLSearchParams(location.search).get('scan') !== kode) {
+                    const u = new URL(location.href);
+                    u.search = '';
+                    u.searchParams.set('branch_id', String(BRANCH_ID));
+                    u.searchParams.set('q', kode);
+                    u.searchParams.set('scan', kode);
+                    location.href = u.toString();
+                }
+                return false;
+            }
+
+            const buka = () => {
+                tr.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                tr.classList.add('table-warning');
+                setTimeout(() => tr.classList.remove('table-warning'), 4000);
+                const st = tr.dataset.state;
+                const tombol =
+                    st === 'menunggu' ? tr.querySelector('.btn-open-verify')
+                    : ['siap', 'sampai', 'diantar'].includes(st) ? tr.querySelector('.btn-open-handover')
+                    : ['aktif', 'habis', 'terlambat'].includes(st) ? tr.querySelector('.btn-open-checkout')
+                    : tr.querySelector('.btn-open-detail');
+                if (!tombol) return;
+                tombol.click();                  // mengisi modal dan membukanya lewat handler yang sama dengan klik manual
+                tandaiScan(tr);
+            };
+            const scanEl = $('modalScan');
+            if (scanEl.classList.contains('show')) {
+                scanEl.addEventListener('hidden.bs.modal', buka, { once: true });
+                bootstrap.Modal.getInstance(scanEl).hide();
+            } else {
+                document.querySelectorAll('.modal.show').forEach(m => bootstrap.Modal.getInstance(m)?.hide());
+                setTimeout(buka, 250);
+            }
+            return true;
+        }
+
+        let pemindai = null;
+        let sedangMemproses = false;
+        function pesanScan(teks, kelas) {
+            $('scanPesan').className = 'small mt-2 ' + (kelas || 'text-muted');
+            $('scanPesan').textContent = teks;
+        }
+        async function mulaiKamera() {
+            const info = $('scanKamera');
+            if (!window.Html5Qrcode) { info.textContent = 'Pemindai kamera gagal dimuat. Pakai kolom kode di bawah.'; return; }
+            if (!window.isSecureContext || !navigator.mediaDevices) {
+                info.textContent = 'Kamera hanya bisa dipakai lewat HTTPS atau localhost. Pakai kolom kode di bawah.';
+                return;
+            }
+            try {
+                pemindai = new Html5Qrcode('scanReader', {
+                    formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE, Html5QrcodeSupportedFormats.CODE_128],
+                    useBarCodeDetectorIfSupported: true,
+                    verbose: false,
+                });
+                await pemindai.start(
+                    { facingMode: 'environment' },
+                    { fps: 10, qrbox: (w, h) => ({ width: Math.floor(w * 0.85), height: Math.floor(Math.min(h, w) * 0.6) }) },
+                    (teks) => {
+                        if (sedangMemproses) return;
+                        sedangMemproses = true;
+                        hentikanKamera().finally(() => { bukaPesanan(teks); sedangMemproses = false; });
+                    },
+                    () => { /* frame tanpa kode: abaikan */ }
+                );
+                info.textContent = 'Kamera aktif. Arahkan ke QR/barcode pesanan.';
+            } catch (err) {
+                info.textContent = 'Kamera tidak bisa dibuka (' + (err && err.message ? err.message : err) + '). Pakai kolom kode di bawah.';
+                pemindai = null;
+            }
+        }
+        async function hentikanKamera() {
+            if (!pemindai) return;
+            const p = pemindai;
+            pemindai = null;
+            try { await p.stop(); } catch (e) { /* sudah berhenti */ }
+            try { p.clear(); } catch (e) { /* kosong */ }
+        }
+        $('modalScan').addEventListener('shown.bs.modal', () => {
+            pesanScan('');
+            $('scanInput').value = '';
+            if (window.matchMedia('(pointer: fine)').matches) $('scanInput').focus();   // desktop: siap menerima scanner USB
+            mulaiKamera();
+        });
+        $('modalScan').addEventListener('hidden.bs.modal', hentikanKamera);
+        $('scanCari').addEventListener('click', () => bukaPesanan($('scanInput').value));
+        $('scanInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); bukaPesanan($('scanInput').value); } });
+
+        // Scanner USB/Bluetooth bekerja seperti keyboard: ketikan sangat cepat diakhiri Enter. Tangkap di mana saja pada halaman.
+        let bufferScan = '';
+        let waktuTerakhir = 0;
+        document.addEventListener('keydown', (e) => {
+            const t = e.target;
+            if (t && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable)) return;
+            if (e.ctrlKey || e.altKey || e.metaKey) return;
+            if (document.querySelector('.modal.show')) return;
+            const now = Date.now();
+            if (now - waktuTerakhir > 80) bufferScan = '';          // ketikan manusia lebih lambat: reset
+            waktuTerakhir = now;
+            if (e.key === 'Enter') {
+                const kode = bersih(bufferScan);
+                bufferScan = '';
+                if (POLA_KODE.test(kode)) { e.preventDefault(); bukaPesanan(kode); }
+                return;
+            }
+            if (e.key.length === 1) bufferScan += e.key;
+        }, true);
+
+        // Datang dari hasil scan yang memuat ulang halaman (?scan=KODE)
+        const kodeDariUrl = bersih(new URLSearchParams(location.search).get('scan'));
+        if (POLA_KODE.test(kodeDariUrl)) setTimeout(() => bukaPesanan(kodeDariUrl), 300);
 
         // 6. Countdown Live Sisa Waktu
         function updateCountdowns() {

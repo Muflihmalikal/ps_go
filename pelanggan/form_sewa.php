@@ -47,6 +47,14 @@ $tipeAwal   = in_array($old['tipe_sewa'] ?? '', ['harian', 'jam'], true) ? $old[
 $durasiAwal = preg_replace('/\D/', '', (string)($old['durasi'] ?? '')) ?: '';
 $mulaiAwal  = preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/', (string)($old['mulai'] ?? '')) ? $old['mulai'] : '';
 
+$antarAwal    = ($old['metode_terima'] ?? '') === 'antar';
+$alamatAwal   = (string)($old['alamat_antar'] ?? '');
+$kecamatanAwal = (string)($old['kecamatan'] ?? '');
+$patokanAwal  = (string)($old['patokan'] ?? '');
+$jaminanAwal  = in_array($old['jenis_jaminan'] ?? '', SEWA_JENIS_JAMINAN, true) ? $old['jenis_jaminan'] : SEWA_JENIS_JAMINAN[0];
+$ikonJaminan  = ['KTP' => 'bi-person-vcard', 'SIM' => 'bi-card-heading'];
+$disAntar     = $antarAwal ? '' : 'disabled';
+
 $sekarang  = new DateTimeImmutable('now', new DateTimeZone(SEWA_TZ));
 $minMulai  = $sekarang->format('Y-m-d\TH:i');
 $maxMulai  = $sekarang->modify('+' . SEWA_MAKS_HARI_DEPAN . ' days')->format('Y-m-d\TH:i');
@@ -101,10 +109,10 @@ $bisaPesan = $tarifSiap && $paketSiap;
 <form id="formSewa" method="POST" action="<?= e($base) ?>modules/sewa/proses_sewa.php" autocomplete="off"
     data-wk12="<?= (int)$paket['wk12'] ?>" data-wk24="<?= (int)$paket['wk24'] ?>"
     data-wn12="<?= (int)$paket['wn12'] ?>" data-wn24="<?= (int)$paket['wn24'] ?>"
-    data-maks-jam="<?= (int)SEWA_MAKS_JAM ?>" data-tarif-awal="<?= e($tarifAwal) ?>">
+    data-maks-jam="<?= (int)SEWA_MAKS_JAM ?>" data-tarif-awal="<?= e($tarifAwal) ?>"
+    data-ongkir="<?= (int)SEWA_ONGKIR_ANTAR ?>">
     <?= csrf_field() ?>
     <input type="hidden" name="id_paket" value="<?= e($tokenPaket) ?>">
-    <input type="hidden" name="metode_terima" value="ambil">
 
     <div class="row g-4">
         <div class="col-lg-8">
@@ -173,14 +181,69 @@ $bisaPesan = $tarifSiap && $paketSiap;
                         </div>
                         <small class="text-muted d-block mt-1" id="infoDurasi"></small>
                     </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label text-muted small fw-semibold" for="metodeTerima">Metode Penerimaan Unit</label>
+                        <select class="form-select" id="metodeTerima" name="metode_terima">
+                            <option value="ambil" <?= $antarAwal ? '' : 'selected' ?>>Ambil di Toko</option>
+                            <option value="antar" <?= $antarAwal ? 'selected' : '' ?>>Antar ke Rumah (+ <?= e($rp((int)SEWA_ONGKIR_ANTAR)) ?>)</option>
+                        </select>
+                    </div>
                 </div>
 
-                <div class="d-flex gap-3 p-3 border rounded-3 bg-light">
+                <!-- Ambil di toko -->
+                <div id="boxAmbil" class="d-flex gap-3 p-3 border rounded-3 bg-light <?= $antarAwal ? 'd-none' : '' ?>">
                     <i class="bi bi-geo-alt-fill text-danger fs-4"></i>
                     <div>
                         <h6 class="mb-1 fw-bold">Ambil di Toko - <?= e($paket['nama_cabang']) ?></h6>
                         <p class="mb-1 small"><?= e($paket['alamat']) ?></p>
                         <small class="text-muted"><i class="bi bi-clock me-1"></i> <?= e($infoJam) ?> Bawa jaminan asli (KTP / SIM) saat mengambil unit.</small>
+                    </div>
+                </div>
+
+                <!-- Antar ke rumah -->
+                <div id="boxAntar" class="<?= $antarAwal ? '' : 'd-none' ?>">
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label class="form-label text-muted small fw-semibold" for="alamatAntar">Alamat Pengantaran <span class="text-danger">*</span></label>
+                            <textarea class="form-control" id="alamatAntar" name="alamat_antar" rows="2" minlength="10" maxlength="255" required
+                                placeholder="Nama jalan, nomor rumah, RT/RW" <?= $disAntar ?>><?= e($alamatAwal) ?></textarea>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-muted small fw-semibold" for="kecamatan">Kecamatan / Kelurahan <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" id="kecamatan" name="kecamatan" minlength="3" maxlength="100" required
+                                placeholder="Contoh: Klojen" value="<?= e($kecamatanAwal) ?>" <?= $disAntar ?>>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-muted small fw-semibold" for="patokan">Patokan (opsional)</label>
+                            <input type="text" class="form-control" id="patokan" name="patokan" maxlength="150"
+                                placeholder="Contoh: depan masjid" value="<?= e($patokanAwal) ?>" <?= $disAntar ?>>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label text-muted small fw-semibold">Pilih Jenis Jaminan <span class="text-danger">*</span></label>
+                            <div class="row g-2">
+                                <?php foreach (SEWA_JENIS_JAMINAN as $jenis): ?>
+                                    <div class="col-6">
+                                        <input type="radio" class="btn-check" name="jenis_jaminan" id="jaminan<?= e($jenis) ?>"
+                                            value="<?= e($jenis) ?>" <?= $jenis === $jaminanAwal ? 'checked' : '' ?> <?= $disAntar ?>>
+                                        <label class="btn btn-outline-primary w-100 py-3" for="jaminan<?= e($jenis) ?>">
+                                            <i class="bi <?= e($ikonJaminan[$jenis] ?? 'bi-card-text') ?> d-block fs-5 mb-1"></i><?= e($jenis) ?>
+                                        </label>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+
+                        <div class="col-12">
+                            <div class="d-flex gap-2 p-3 border rounded-3 bg-light">
+                                <i class="bi bi-shield-check text-primary fs-5"></i>
+                                <small class="text-muted">
+                                    Anda tidak perlu mengunggah foto atau salinan identitas. Siapkan <strong>KTP/SIM asli</strong>
+                                    sesuai jenis yang dipilih dan serahkan langsung ke kurir saat unit tiba.
+                                </small>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -214,9 +277,17 @@ $bisaPesan = $tarifSiap && $paketSiap;
                     <span class="text-muted">Kembali</span>
                     <span class="fw-semibold text-end" id="sumKembali"></span>
                 </div>
-                <div class="d-flex justify-content-between mb-4 pb-3 border-bottom">
+                <div class="d-flex justify-content-between mb-2">
                     <span class="text-muted">Penerimaan</span>
-                    <span class="fw-semibold text-end">Ambil di Toko</span>
+                    <span class="fw-semibold text-end" id="sumTerima"><?= $antarAwal ? 'Antar ke Rumah' : 'Ambil di Toko' ?></span>
+                </div>
+                <div class="d-flex justify-content-between mb-2 <?= $antarAwal ? '' : 'd-none' ?>" id="rowOngkir">
+                    <span class="text-muted">Ongkir</span>
+                    <span class="fw-semibold text-end" id="sumOngkir"><?= e($rp((int)SEWA_ONGKIR_ANTAR)) ?></span>
+                </div>
+                <div class="d-flex justify-content-between mb-4 pb-3 border-bottom">
+                    <span class="text-muted">Jaminan</span>
+                    <span class="fw-semibold text-end" id="sumJaminan"><?= $antarAwal ? e($jaminanAwal) : 'Diserahkan di toko' ?></span>
                 </div>
 
                 <div class="d-flex justify-content-between align-items-center mb-4">

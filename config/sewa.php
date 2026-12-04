@@ -35,3 +35,14 @@ const SEWA_MAKS_BUKTI_BYTE  = 5 * 1024 * 1024; // 5 MB (harus sama dengan batas 
 const SEWA_MIN_SISI_PIKSEL  = 200;             // gambar lebih kecil dianggap tidak terbaca
 const SEWA_MAKS_PIKSEL      = 12000000;        // 12 megapiksel; melindungi memori PHP saat GD memproses
 const SEWA_SISI_MAKS_SIMPAN = 1600;            // sisi terpanjang gambar disimpan maksimal 1600 px
+
+// ---------------------------------------------------------------------------
+// Cara penerimaan unit: ambil di toko atau antar ke rumah
+// ---------------------------------------------------------------------------
+const SEWA_LAYANAN_AMBIL = 'pickup';
+const SEWA_LAYANAN_ANTAR = 'delivery';   // harus sama dengan nilai yang diizinkan kolom penyewaan.tipe_layanan
+const SEWA_ONGKIR_ANTAR  = 10000;        // ongkir tetap per pesanan (Rp)
+
+// Jaminan untuk pengantaran: pelanggan hanya MEMILIH jenisnya. Tidak ada foto atau
+// salinan identitas yang diunggah; jaminan asli diserahkan langsung saat unit tiba.
+const SEWA_JENIS_JAMINAN = ['KTP', 'SIM'];

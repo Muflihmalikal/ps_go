@@ -4,6 +4,15 @@ require_once __DIR__ . '/includes/auth.php';
 $pageTitle = "PS Rental - Beranda Pelanggan";
 include __DIR__ . '/includes/header.php';
 
+$cari = is_string($_GET['q'] ?? null) ? trim(mb_substr($_GET['q'], 0, 60)) : '';
+$kondisiCari = '';
+$parameter = [];
+if ($cari !== '') {
+    $pola = '%' . strtr($cari, ['\\' => '\\\\', '%' => '\\%', '_' => '\\_']) . '%';
+    $kondisiCari = ' AND (p.nama_paket ILIKE :q1 OR p.deskripsi ILIKE :q2)';
+    $parameter = ['q1' => $pola, 'q2' => $pola];
+}
+
 $stmt = $pdo->prepare("
     SELECT p.id_paket, p.nama_paket, p.kategori, p.deskripsi, p.gambar,
            p.harga_wk_12h, p.harga_wk_24h, p.harga_wn_12h, p.harga_wn_24h,
@@ -12,10 +21,10 @@ $stmt = $pdo->prepare("
       FROM paket_sewa p
       JOIN cabang c       ON c.id_cabang = p.id_cabang
       JOIN v_stok_paket s ON s.id_paket  = p.id_paket
-     WHERE p.override_status = 'auto' AND p.is_active AND c.is_active
+     WHERE p.override_status = 'auto' AND p.is_active AND c.is_active" . $kondisiCari . "
      ORDER BY p.id_paket
 ");
-$stmt->execute();
+$stmt->execute($parameter);
 $katalog = $stmt->fetchAll();
 
 $namaKategori = [
@@ -78,7 +87,8 @@ $jumlahKategori = array_count_values(array_column($katalog, 'kategori'));
 
   <?php if (!$katalog): ?>
     <div class="alert alert-light border text-center text-muted mb-0">
-      <i class="bi bi-box-seam me-1"></i> Belum ada paket yang tersedia saat ini.
+     <i class="bi bi-box-seam me-1"></i>
+<?= e($cari !== '' ? 'Tidak ada paket yang cocok dengan pencarian "' . $cari . '".' : 'Belum ada paket yang tersedia saat ini.') ?>
     </div>
   <?php endif; ?>
 

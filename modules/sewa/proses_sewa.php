@@ -2,7 +2,7 @@
 
 /**
  * modules/sewa/proses_sewa.php
- * TAHAP 1 alur sewa "ambil di toko": membuat pesanan dan MENAHAN unit.
+ * TAHAP 1 alur sewa: membuat pesanan dan MENAHAN unit.
  * Tahap berikutnya (file terpisah): proses_bayar.php -> upload bukti bayar.
  *
  * KONTRAK FORM (form_sewa.php harus mengirim POST dengan field berikut):
@@ -11,9 +11,23 @@
  *   tipe_sewa      'harian' | 'jam'
  *   durasi         angka. harian = jumlah hari; jam = kelipatan 12 (12, 24, 36, ...)
  *   mulai          format datetime-local, contoh 2026-11-05T10:00
- *   metode_terima  'ambil'   (pengantaran ke rumah belum didukung)
- * Field lain (total, harga, nama, hp, dst.) DIABAIKAN: harga dihitung server
- * dari tabel paket_sewa, nama dan nomor HP diambil dari akun.
+ *   metode_terima  'ambil' | 'antar'
+ *
+ * Khusus metode_terima = 'antar' (wajib):
+ *   alamat_antar   nama jalan, nomor rumah, RT/RW (min. 10 karakter)
+ *   kecamatan      kecamatan / kelurahan (min. 3 karakter)
+ *   patokan        opsional
+ *   jenis_jaminan  'KTP' | 'SIM'  (hanya jenisnya; tidak ada foto/salinan yang diunggah,
+ *                  jaminan asli diserahkan langsung ke kurir saat unit tiba)
+ *
+ * Penyimpanan data pengantaran (sesuai PDM):
+ *   penyewaan.tipe_layanan    'delivery'
+ *   penyewaan.jenis_jaminan   KTP | SIM   (NULL untuk ambil di toko)
+ *   penyewaan.total_biaya     biaya_sewa + ongkir
+ *   delivery_info             alamat_tujuan, kecamatan, patokan, ongkir (1 baris per pesanan antar)
+ *
+ * Field lain (total, ongkir, harga, nama, hp, dst.) DIABAIKAN: harga dan ongkir dihitung
+ * server, nama dan nomor HP diambil dari akun.
  *
  * Hasil:
  *   sukses -> redirect ke pelanggan/pembayaran.php?kode=<kode terenkripsi>
@@ -72,6 +86,17 @@ function sewa_dalam_jam_buka(DateTimeImmutable $t, ?string $buka, ?string $tutup
         : ($sekarang >= $b || $sekarang < $c);         // melewati tengah malam
 }
 
+/** Teks bebas dari form: buang karakter kontrol, rapikan spasi, potong ke $maks karakter. */
+function sewa_teks($nilai, int $maks): string
+{
+    if (!is_string($nilai) || !mb_check_encoding($nilai, 'UTF-8')) {
+        return '';
+    }
+    $nilai = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $nilai) ?? '';
+    $nilai = trim(preg_replace('/\s{2,}/u', ' ', $nilai) ?? '');
+    return mb_substr($nilai, 0, $maks);
+}
+
 /** Batalkan transaksi (jika ada), simpan pesan error + isian lama, kembali ke form. */
 function sewa_kembali_dengan_error(PDO $pdo, string $pesan, array $old, string $url): void
 {
@@ -101,10 +126,16 @@ $urlForm = $tokenPaket !== ''
     ? '../../pelanggan/form_sewa.php?id_paket=' . rawurlencode($tokenPaket)
     : '../../index.php';
 
+$jaminanPost = (string)($_POST['jenis_jaminan'] ?? '');
 $old = [
-    'tipe_sewa' => substr((string)($_POST['tipe_sewa'] ?? ''), 0, 10),
-    'durasi'    => substr((string)($_POST['durasi'] ?? ''), 0, 6),
-    'mulai'     => substr((string)($_POST['mulai'] ?? ''), 0, 16),
+    'tipe_sewa'     => substr((string)($_POST['tipe_sewa'] ?? ''), 0, 10),
+    'durasi'        => substr((string)($_POST['durasi'] ?? ''), 0, 6),
+    'mulai'         => substr((string)($_POST['mulai'] ?? ''), 0, 16),
+    'metode_terima' => ($_POST['metode_terima'] ?? '') === 'antar' ? 'antar' : 'ambil',
+    'alamat_antar'  => sewa_teks($_POST['alamat_antar'] ?? '', 255),
+    'kecamatan'     => sewa_teks($_POST['kecamatan'] ?? '', 100),
+    'patokan'       => sewa_teks($_POST['patokan'] ?? '', 150),
+    'jenis_jaminan' => in_array($jaminanPost, SEWA_JENIS_JAMINAN, true) ? $jaminanPost : SEWA_JENIS_JAMINAN[0],
 ];
 
 try {
@@ -118,9 +149,13 @@ try {
     }
     $idPaket = (int)$idPaketRaw;
 
-    if (($_POST['metode_terima'] ?? '') !== 'ambil') {
-        throw new SewaGagal('Saat ini hanya tersedia layanan ambil di toko. Pengantaran ke rumah belum dibuka.');
+    $metode = (string)($_POST['metode_terima'] ?? '');
+    if (!in_array($metode, ['ambil', 'antar'], true)) {
+        throw new SewaGagal('Pilih cara penerimaan unit: ambil di toko atau antar ke rumah.');
     }
+    $antar       = $metode === 'antar';
+    $tipeLayanan = $antar ? SEWA_LAYANAN_ANTAR : SEWA_LAYANAN_AMBIL;
+    $ongkir      = $antar ? SEWA_ONGKIR_ANTAR : 0;
 
     $tipeSewa = (string)($_POST['tipe_sewa'] ?? '');
     if (!in_array($tipeSewa, ['harian', 'jam'], true)) {
@@ -159,6 +194,18 @@ try {
 
     $selesai    = $mulai->add(new DateInterval('PT' . $jamTotal . 'H'));
     $jenisTarif = (int)$mulai->format('N') >= 5 ? 'weekend' : 'weekday';   // Jumat-Minggu = weekend
+
+    if ($antar) {
+        if (mb_strlen($old['alamat_antar']) < 10) {
+            throw new SewaGagal('Alamat pengantaran belum lengkap. Isi nama jalan, nomor rumah, dan RT/RW.');
+        }
+        if (mb_strlen($old['kecamatan']) < 3) {
+            throw new SewaGagal('Kecamatan / kelurahan wajib diisi.');
+        }
+        if (!in_array($jaminanPost, SEWA_JENIS_JAMINAN, true)) {
+            throw new SewaGagal('Pilih jenis jaminan: ' . implode(' atau ', SEWA_JENIS_JAMINAN) . '.');
+        }
+    }
 
     $pdo->query('SELECT batalkan_pesanan_kedaluwarsa()')->fetchColumn();
 
@@ -222,13 +269,17 @@ try {
         );
     }
 
+    // Pesanan identik yang masih menunggu (klik ganda / kirim ulang) dipakai ulang, bukan digandakan.
     $stmt = $pdo->prepare(
         "SELECT id_sewa FROM penyewaan
-          WHERE id_user = :u AND id_paket = :p AND tipe_sewa = :t AND durasi = :d
+          WHERE id_user = :u AND id_paket = :p AND tipe_layanan = :tl AND tipe_sewa = :t AND durasi = :d
             AND waktu_mulai = CAST(:m AS timestamptz) AND status_sewa = 'menunggu'
           LIMIT 1"
     );
-    $stmt->execute(['u' => $idUser, 'p' => $idPaket, 't' => $tipeSewa, 'd' => $durasi, 'm' => sewa_pg_waktu($mulai)]);
+    $stmt->execute([
+        'u' => $idUser, 'p' => $idPaket, 'tl' => $tipeLayanan,
+        't' => $tipeSewa, 'd' => $durasi, 'm' => sewa_pg_waktu($mulai),
+    ]);
     $kode = $stmt->fetchColumn();
 
     if ($kode === false) {
@@ -278,35 +329,51 @@ try {
 
         $stmt = $pdo->prepare(
             "INSERT INTO penyewaan
-                (id_user, id_cabang, id_paket, tipe_layanan, tipe_sewa, durasi, jenis_tarif,
+                (id_user, id_cabang, id_paket, tipe_layanan, tipe_sewa, durasi, jenis_tarif, jenis_jaminan,
                  waktu_mulai, waktu_kembali_rencana, harga_12h_snapshot, harga_24h_snapshot,
                  biaya_sewa, total_biaya, status_sewa, batas_bayar)
              VALUES
-                (:u, :c, :p, 'pickup', :t, :d, :jt,
+                (:u, :c, :p, :tl, :t, :d, :jt, :jam,
                  CAST(:m AS timestamptz), CAST(:s AS timestamptz), :h12, :h24,
                  :biaya, :total, 'menunggu', CAST(:batas AS timestamptz))
              RETURNING id_sewa"
         );
         $stmt->execute([
-            'u'     => $idUser,
-            'c'     => (int)$paket['id_cabang'],
-            'p'     => $idPaket,
-            't'     => $tipeSewa,
-            'd'     => $durasi,
-            'jt'    => $jenisTarif,
-            'm'     => sewa_pg_waktu($mulai),
-            's'     => sewa_pg_waktu($selesai),
-            'h12'   => $h12,
-            'h24'   => $h24,
-            'biaya' => $biaya,
-            'total' => $biaya,
-            'batas' => sewa_pg_waktu($sekarang->modify('+' . SEWA_BATAS_BAYAR_MENIT . ' minutes')),
+            'u'      => $idUser,
+            'c'      => (int)$paket['id_cabang'],
+            'p'      => $idPaket,
+            'tl'     => $tipeLayanan,
+            't'      => $tipeSewa,
+            'd'      => $durasi,
+            'jt'     => $jenisTarif,
+            'jam'    => $antar ? $jaminanPost : null,
+            'm'      => sewa_pg_waktu($mulai),
+            's'      => sewa_pg_waktu($selesai),
+            'h12'    => $h12,
+            'h24'    => $h24,
+            'biaya'  => $biaya,
+            'total'  => $biaya + $ongkir,
+            'batas'  => sewa_pg_waktu($sekarang->modify('+' . SEWA_BATAS_BAYAR_MENIT . ' minutes')),
         ]);
         $kode = $stmt->fetchColumn();
 
         $stmt = $pdo->prepare('INSERT INTO penyewaan_unit (id_sewa, id_unit) VALUES (:k, :u)');
         foreach ($alokasi as $idUnit) {
             $stmt->execute(['k' => $kode, 'u' => $idUnit]);
+        }
+
+        if ($antar) {
+            $stmt = $pdo->prepare(
+                'INSERT INTO delivery_info (id_sewa, alamat_tujuan, kecamatan, patokan, ongkir)
+                 VALUES (:k, :alamat, :kec, :patokan, :ongkir)'
+            );
+            $stmt->execute([
+                'k'       => $kode,
+                'alamat'  => $old['alamat_antar'],
+                'kec'     => $old['kecamatan'],
+                'patokan' => $old['patokan'] !== '' ? $old['patokan'] : null,
+                'ongkir'  => $ongkir,
+            ]);
         }
     }
 

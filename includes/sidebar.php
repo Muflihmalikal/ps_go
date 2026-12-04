@@ -39,11 +39,13 @@ function menuAktif($file, $halaman)
           <i class="bi bi-person-fill me-3"></i> Profil
         </a>
       </li>
-      <li class="nav-item">
-        <a href="<?= $base ?>logout.php"
-          class="nav-link text-white opacity-75 d-flex align-items-center">
-          <i class="bi bi-box-arrow-right me-3"></i> Logout
-        </a>
+            <li class="nav-item">
+        <form method="POST" action="<?= $base ?>logout.php" class="m-0">
+          <?= csrf_field() ?>
+          <button type="submit" class="nav-link text-white opacity-75 d-flex align-items-center w-100 bg-transparent border-0 text-start">
+            <i class="bi bi-box-arrow-right me-3"></i> Logout
+          </button>
+        </form>
       </li>
     <?php endif; ?>
   </ul>

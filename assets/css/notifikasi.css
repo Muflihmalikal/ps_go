@@ -1,0 +1,50 @@
+.notif { position: relative; flex-shrink: 0; }
+.notif-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; padding: 0; }
+.notif-badge {
+    position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px;
+    border: 2px solid #fff; border-radius: 10px; background: #dc3545; color: #fff;
+    font-size: .65rem; font-weight: 700; line-height: 16px; text-align: center;
+}
+.notif-badge.pulse { animation: notifPulse 1.1s ease-out 2; }
+@keyframes notifPulse { 0% { box-shadow: 0 0 0 0 rgba(220, 53, 69, .55); } 100% { box-shadow: 0 0 0 12px rgba(220, 53, 69, 0); } }
+.notif-btn.bergetar i { animation: notifGetar .7s ease-in-out 1; transform-origin: 50% 0; }
+@keyframes notifGetar { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(14deg); } 40% { transform: rotate(-12deg); } 60% { transform: rotate(8deg); } 80% { transform: rotate(-5deg); } }
+
+.notif-panel {
+    position: fixed; z-index: 1085; width: min(390px, calc(100vw - 1.5rem)); overflow: hidden;
+    border: 1px solid rgba(15, 23, 42, .08); border-radius: 1rem; background: #fff;
+    box-shadow: 0 1rem 2.5rem rgba(15, 23, 42, .2);
+}
+@media (max-width: 575.98px) { .notif-panel { left: .75rem; right: .75rem; width: auto; } }
+.notif-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .85rem 1rem; border-bottom: 1px solid #eef0f3; }
+.notif-list { max-height: min(62vh, 440px); overflow-y: auto; overscroll-behavior: contain; }
+.notif-kosong { padding: 2rem 1rem; text-align: center; color: #6c757d; font-size: .875rem; }
+.notif-kosong .bi { display: block; margin-bottom: .35rem; font-size: 1.8rem; opacity: .5; }
+.notif-foot { display: block; padding: .7rem 1rem; border-top: 1px solid #eef0f3; background: #f8f9fa; text-align: center; font-size: .85rem; font-weight: 600; text-decoration: none; }
+
+.notif-item { position: relative; display: flex; gap: .75rem; padding: .8rem 1rem; border-bottom: 1px solid #f1f3f5; color: inherit; text-decoration: none; }
+.notif-item:hover, .notif-item:focus-visible { background: #f6f8fb; outline: none; }
+.notif-item.baru { background: #f1f6ff; }
+.notif-item.baru::after { content: ""; position: absolute; top: 1rem; right: 1rem; width: 9px; height: 9px; border-radius: 50%; background: #0d6efd; }
+.notif-ikon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 38px; height: 38px; border-radius: 50%; font-size: 1.05rem; }
+.notif-ikon.sukses { background: #d1e7dd; color: #198754; }
+.notif-ikon.info { background: #cfe2ff; color: #0d6efd; }
+.notif-ikon.peringatan { background: #fff3cd; color: #b58100; }
+.notif-ikon.bahaya { background: #f8d7da; color: #dc3545; }
+.notif-isi { min-width: 0; padding-right: 1rem; }
+.notif-judul { display: block; font-size: .875rem; font-weight: 700; color: #212529; }
+.notif-pesan { display: block; margin-top: .1rem; font-size: .8rem; line-height: 1.35; color: #495057; overflow-wrap: anywhere; }
+.notif-waktu { display: block; margin-top: .25rem; font-size: .72rem; color: #8a929a; }
+
+.notif-toast {
+    position: fixed; right: 1rem; bottom: 1rem; z-index: 1090; display: flex; gap: .75rem; align-items: flex-start;
+    width: min(360px, calc(100vw - 2rem)); padding: .85rem 1rem; border: 1px solid rgba(15, 23, 42, .08);
+    border-radius: 1rem; background: #fff; color: inherit; text-align: left; text-decoration: none;
+    box-shadow: 0 1rem 2.5rem rgba(15, 23, 42, .22); cursor: pointer; animation: notifMasuk .3s ease-out;
+}
+@keyframes notifMasuk { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+.order-card:target > *, tr:target > td { animation: notifSorot 2.8s ease-out; }
+.order-card, tr[id^="pesanan-"] { scroll-margin-top: 6rem; }
+@keyframes notifSorot { 0%, 35% { box-shadow: 0 0 0 3px rgba(13, 110, 253, .55); background-color: #eaf2ff; } 100% { box-shadow: 0 0 0 0 rgba(13, 110, 253, 0); } }
+@media (prefers-reduced-motion: reduce) { .notif-badge.pulse, .notif-btn.bergetar i, .notif-toast, .order-card:target > *, tr:target > td { animation: none; } }

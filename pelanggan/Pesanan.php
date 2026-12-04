@@ -75,12 +75,15 @@ $pdo->query('SELECT batalkan_pesanan_kedaluwarsa()')->fetchColumn();
 $stmt = $pdo->prepare(
     "SELECT s.id_sewa, s.id_paket, s.tipe_layanan, s.tipe_sewa, s.durasi, s.jenis_tarif,
             s.waktu_mulai, s.waktu_kembali_rencana, s.waktu_kembali_aktual, s.batas_bayar, s.created_at,
-            s.total_biaya, s.status_sewa, s.alasan_penolakan, s.jenis_jaminan,
+            s.total_biaya, s.status_sewa, s.alasan_penolakan, s.jenis_jaminan, s.status_verifikasi_jaminan,
+            s.updated_at, op.nama AS nama_operator, op.no_wa AS wa_operator,
             CASE WHEN s.batas_bayar IS NULL THEN NULL
                  ELSE GREATEST(0, EXTRACT(EPOCH FROM (s.batas_bayar - now())))::int END AS sisa_bayar,
             p.nama_paket, p.kategori, p.gambar,
             c.nama_cabang, c.alamat,
-            b.status_bayar, b.metode_pembayaran, b.file_bukti, b.catatan_verifikasi,
+            c.no_wa AS wa_cabang,
+            di.alamat_tujuan, di.kecamatan, di.patokan, di.status_delivery,
+            b.status_bayar, b.metode_pembayaran, b.file_bukti, b.catatan_verifikasi, b.waktu_bayar, b.waktu_verifikasi,
             d.keterlambatan_jam, d.total_denda, d.status_denda,
             (SELECT l.kondisi_unit FROM log_serah_terima l
               WHERE l.id_sewa = s.id_sewa AND l.jenis_log = 'pengembalian'
@@ -89,6 +92,8 @@ $stmt = $pdo->prepare(
        JOIN paket_sewa p ON p.id_paket = s.id_paket
        JOIN cabang c     ON c.id_cabang = s.id_cabang
        LEFT JOIN pembayaran b ON b.id_sewa = s.id_sewa
+       LEFT JOIN delivery_info di ON di.id_sewa = s.id_sewa
+       LEFT JOIN users op ON op.id_user = s.id_operator
        LEFT JOIN denda d      ON d.id_sewa = s.id_sewa
       WHERE s.id_user = :u
       ORDER BY s.created_at DESC
@@ -151,6 +156,32 @@ $layananLabel = ['pickup' => 'Ambil di Toko', 'ditempat' => 'Main di Tempat', 'd
 $layananIkon  = ['pickup' => 'bi-shop', 'ditempat' => 'bi-controller', 'delivery' => 'bi-truck'];
 $metodeLabel  = ['transfer' => 'Transfer', 'qris' => 'QRIS', 'cod' => 'Bayar di Toko', 'cash' => 'Tunai'];
 $kondisiLabel = ['baik' => 'Unit kembali baik', 'maint' => 'Perlu maintenance', 'rusak' => 'Unit rusak'];
+
+// Pesanan antar menampilkan alamat tujuan pelanggan; selain itu alamat toko.
+$lokasiTeks = static function (array $r): string {
+    if ($r['tipe_layanan'] === 'delivery' && !empty($r['alamat_tujuan'])) {
+        return $r['alamat_tujuan'] . ', ' . $r['kecamatan'] . (!empty($r['patokan']) ? ' (patokan: ' . $r['patokan'] . ')' : '');
+    }
+    return $r['nama_cabang'] . ', ' . $r['alamat'];
+};
+// Jaminan asli dianggap diterima hanya setelah operator mencatatnya saat serah terima.
+$jaminanDiterima = static fn(array $r): bool => ($r['status_verifikasi_jaminan'] ?? '') === 'terverifikasi';
+
+$namaPelanggan = (string) (current_user()['nama'] ?? '');
+// Nomor WA lokal (08xx) -> tautan wa.me berformat internasional (62xx); kosong bila nomor tidak ada.
+$waLink = static function (?string $no, string $teks = ''): string {
+    $d = preg_replace('/\D/', '', (string) $no) ?? '';
+    if ($d === '') {
+        return '';
+    }
+    if (str_starts_with($d, '0')) {
+        $d = '62' . substr($d, 1);
+    } elseif (str_starts_with($d, '8')) {
+        $d = '62' . $d;
+    }
+    return 'https://wa.me/' . $d . ($teks !== '' ? '?text=' . rawurlencode($teks) : '');
+};
+$modalLacak = '';   // modal "Lacak Pengantaran" dikumpulkan di sini lalu dicetak di luar kartu
 
 $bayarBadge = static function (?string $status, ?string $metode): array {
     return match ($status) {
@@ -223,7 +254,7 @@ include __DIR__ . '/../includes/header.php';
   </div>
 
   <div class="row row-cols-1 row-cols-xl-2 g-4">
-    <?php foreach ($aktif as $r):
+    <?php foreach ($aktif as $idx => $r):
         $kode  = $r['id_sewa'];
         $tokenKode = encrypt_id($kode);
         $st    = $r['status_sewa'];
@@ -239,13 +270,27 @@ include __DIR__ . '/../includes/header.php';
             $telat                => ['Waktu Habis · Segera Kembalikan', 'bg-danger-subtle text-danger border border-danger-subtle', 'bi-alarm'],
             $st === 'aktif'       => ['Sedang Aktif Dimainkan', 'bg-primary-subtle text-primary border border-primary-subtle', 'bi-controller'],
             $st === 'siap'        => ['Siap Diambil', 'bg-success-subtle text-success border border-success-subtle', 'bi-bag-check'],
+            $st === 'diantar'     => ['Sedang Dikirim Kurir', 'bg-warning-subtle text-warning-emphasis border border-warning-subtle', 'bi-truck'],
+            $st === 'sampai'      => ['Pesanan Tiba & Pasang', 'bg-success-subtle text-success border border-success-subtle', 'bi-check-circle-fill'],
             $menungguVerif        => ['Menunggu Verifikasi', 'bg-warning-subtle text-warning-emphasis border border-warning-subtle', 'bi-hourglass-split'],
             $r['metode_pembayaran'] === 'cod' => ['Bayar di Toko', 'bg-info-subtle text-info-emphasis border border-info-subtle', 'bi-cash-coin'],
             default               => ['Menunggu Pembayaran', 'bg-warning-subtle text-warning-emphasis border border-warning-subtle', 'bi-credit-card'],
         };
         $cari = strtolower($r['nama_paket'] . ' ' . $kode);
+
+        // --- data khusus tampilan antar / kembali ---
+        $antar       = $r['tipe_layanan'] === 'delivery';
+        $dalamKirim  = in_array($st, ['diantar', 'sampai'], true);
+        $sudahTiba   = $st === 'sampai';
+        $jenisJam    = $r['jenis_jaminan'] ?: 'KTP / SIM';
+        $diterima    = $jaminanDiterima($r);
+        $lokasi      = $lokasiTeks($r);
+        $namaPetugas = $r['nama_operator'] ?: 'Petugas ' . $r['nama_cabang'];
+        $waPetugas   = $waLink($r['wa_operator'] ?: $r['wa_cabang'], 'Halo, saya ' . $namaPelanggan . ' (pesanan ' . $kode . '). ');
+        $waPerpanjang = $waLink($r['wa_cabang'], 'Halo ' . $r['nama_cabang'] . ', saya ' . $namaPelanggan . ' ingin memperpanjang sewa pesanan '
+            . $kode . ' (' . $r['nama_paket'] . '). Mohon info ketersediaan dan biayanya.');
     ?>
-    <div class="col order-card" data-group="active" data-cari="<?= e($cari) ?>">
+    <div class="col order-card" id="pesanan-<?= e($kode) ?>" data-group="active" data-cari="<?= e($cari) ?>">
       <div class="card-custom p-3 p-md-4 h-100 d-flex flex-column justify-content-between">
         <div>
           <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 border-bottom pb-2 mb-3">
@@ -259,13 +304,27 @@ include __DIR__ . '/../includes/header.php';
               <h6 class="fw-bold mb-1 text-dark"><?= e($r['nama_paket']) ?></h6>
               <div class="d-flex flex-wrap gap-2 mt-2">
                 <span class="badge bg-light text-dark border"><i class="bi <?= $layananIkon[$r['tipe_layanan']] ?? 'bi-shop' ?> text-primary me-1"></i> <?= e($layananLabel[$r['tipe_layanan']] ?? 'Ambil di Toko') ?></span>
-                <span class="badge <?= $bayarKelas ?>"><?= e($bayarLabel) ?><?= $r['metode_pembayaran'] ? ' (' . e($metodeLabel[$r['metode_pembayaran']] ?? $r['metode_pembayaran']) . ')' : '' ?></span>
+                <span class="badge <?= $bayarKelas ?>"><?= $r['status_bayar'] === 'lunas' ? '<i class="bi bi-check-lg me-1"></i>' : '' ?><?= e($bayarLabel) ?><?= $r['metode_pembayaran'] ? ' (' . e($metodeLabel[$r['metode_pembayaran']] ?? $r['metode_pembayaran']) . ')' : '' ?></span>
               </div>
               <div class="fw-bold text-dark small mt-2">Total: <?= e($rp($r['total_biaya'])) ?></div>
             </div>
           </div>
 
-          <?php if ($st === 'aktif'): ?>
+          <?php if ($dalamKirim): ?>
+            <div class="trk-box p-3 rounded-4 border mb-3 <?= $sudahTiba ? 'trk-ok' : '' ?>">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-2">
+                <span class="fw-bold small trk-judul"><i class="bi bi-truck me-1"></i> Status Pengantaran:</span>
+                <span class="fw-bold trk-judul"><?= $sudahTiba ? 'Unit Telah Tiba' : 'Sedang Menuju Lokasi' ?></span>
+              </div>
+              <div class="trk">
+                <div class="trk-line"><span class="trk-fill" style="width: <?= $sudahTiba ? 100 : 50 ?>%"></span></div>
+                <div class="trk-step done"><span class="trk-dot"><i class="bi bi-check-lg"></i></span><small>Dicek Toko</small></div>
+                <div class="trk-step <?= $sudahTiba ? 'done' : 'now' ?>"><span class="trk-dot"><i class="bi bi-truck"></i></span><small>Otw Kurir</small></div>
+                <div class="trk-step <?= $sudahTiba ? 'done' : '' ?>"><span class="trk-dot"><i class="bi <?= $sudahTiba ? 'bi-check-lg' : 'bi-house-door' ?>"></i></span><small>Tiba &amp; Pasang</small></div>
+              </div>
+              <div class="small text-muted mt-3"><i class="bi bi-geo-alt-fill text-danger me-1"></i> <?= e($lokasi) ?></div>
+            </div>
+          <?php elseif ($st === 'aktif'): ?>
             <div class="bg-primary-subtle bg-opacity-25 p-3 rounded-4 border border-primary-subtle mb-3">
               <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-2">
                 <span class="fw-bold text-dark small"><i class="bi bi-clock text-primary me-1"></i> <?= $telat ? 'Terlambat:' : 'Sisa Waktu Bermain:' ?></span>
@@ -279,7 +338,7 @@ include __DIR__ . '/../includes/header.php';
                 <span>Berakhir: <?= e($tgl($r['waktu_kembali_rencana'])) ?></span>
               </div>
               <?php if ($telat): ?>
-                <div class="small text-danger fw-semibold mt-2">Segera kembalikan unit ke toko. Keterlambatan dikenai denda sesuai ketentuan.</div>
+                <div class="small text-danger fw-semibold mt-2">Segera kembalikan unit. Keterlambatan dikenai denda sesuai ketentuan.</div>
               <?php endif; ?>
             </div>
           <?php elseif ($st === 'siap'): ?>
@@ -292,7 +351,7 @@ include __DIR__ . '/../includes/header.php';
             <div class="bg-warning-subtle bg-opacity-25 p-3 rounded-4 border border-warning-subtle mb-3 small">
               <?php if ($menungguVerif): ?>
                 <div class="fw-bold text-dark mb-1"><i class="bi bi-hourglass-split text-warning me-1"></i> Bukti sedang diperiksa operator</div>
-                Setelah disetujui, status berubah menjadi "Siap Diambil". Unit tetap ditahan untuk Anda.
+                Setelah disetujui, status berubah menjadi "<?= $antar ? 'Sedang Dikirim Kurir' : 'Siap Diambil' ?>". Unit tetap ditahan untuk Anda.
               <?php elseif ($r['metode_pembayaran'] === 'cod'): ?>
                 <div class="fw-bold text-dark mb-1"><i class="bi bi-cash-coin text-info me-1"></i> Bayar tunai di toko</div>
                 Datang pada jadwal mulai dan bayar <strong><?= e($rp($r['total_biaya'])) ?></strong>. Pesanan dibatalkan otomatis bila Anda belum datang sampai <?= e($tgl($r['batas_bayar'])) ?>.
@@ -313,22 +372,46 @@ include __DIR__ . '/../includes/header.php';
           <?php endif; ?>
 
           <div class="row g-2 mb-3 text-muted fz-75">
-            <div class="col-12 col-sm-6">
-              <div class="bg-light p-2 rounded-3 border h-100">
-                <strong class="text-dark d-block mb-1"><i class="bi bi-geo-alt text-danger me-1"></i> Lokasi Pengambilan</strong>
-                <?= e($r['nama_cabang']) ?>, <?= e($r['alamat']) ?>
+            <?php if ($dalamKirim): ?>
+              <div class="col-12 col-sm-6">
+                <div class="bg-light p-2 rounded-3 border h-100 d-flex align-items-center gap-2">
+                  <span class="trk-ava"><i class="bi bi-person-fill"></i></span>
+                  <div style="min-width:0">
+                    <strong class="text-dark d-block text-truncate"><?= e($namaPetugas) ?></strong>
+                    <span class="fz-70">Petugas Pengantar <?= e($r['nama_cabang']) ?></span>
+                  </div>
+                </div>
               </div>
-            </div>
-            <div class="col-12 col-sm-6">
-              <div class="bg-light p-2 rounded-3 border h-100">
-                <strong class="text-dark d-block mb-1"><i class="bi bi-card-heading text-primary me-1"></i> Jaminan Identitas</strong>
-                <?php if ($r['jenis_jaminan']): ?>
-                  <?= e($r['jenis_jaminan']) ?> <span class="text-success fw-medium">(Diterima operator)</span>
-                <?php else: ?>
-                  <span class="text-danger fw-medium">Siapkan KTP / SIM asli</span>
-                <?php endif; ?>
+              <div class="col-12 col-sm-6">
+                <div class="bg-light p-2 rounded-3 border h-100">
+                  <strong class="text-dark d-block mb-1">Persiapan Jaminan</strong>
+                  <?php if ($diterima): ?>
+                    <span class="text-success fw-medium"><?= e($jenisJam) ?> sudah diterima kurir</span>
+                  <?php else: ?>
+                    <span class="text-danger fw-medium"><?= $sudahTiba ? 'Serahkan ' : 'Siapkan ' ?><?= e($jenisJam) ?> asli</span>
+                  <?php endif; ?>
+                </div>
               </div>
-            </div>
+            <?php else: ?>
+              <div class="col-12 col-sm-6">
+                <div class="bg-light p-2 rounded-3 border h-100">
+                  <strong class="text-dark d-block mb-1"><i class="bi bi-geo-alt text-danger me-1"></i> <?= $antar ? 'Alamat Pengiriman' : 'Lokasi Pengambilan' ?></strong>
+                  <?= e($lokasi) ?>
+                </div>
+              </div>
+              <div class="col-12 col-sm-6">
+                <div class="bg-light p-2 rounded-3 border h-100">
+                  <strong class="text-dark d-block mb-1"><i class="bi bi-card-heading text-primary me-1"></i> Jaminan Identitas</strong>
+                  <?php if ($diterima): ?>
+                    <?= e($jenisJam) ?> Fisik Asli <span class="text-success fw-medium">(<?= $antar ? 'Diverifikasi Kurir' : 'Diterima Petugas' ?>)</span>
+                  <?php elseif ($r['jenis_jaminan']): ?>
+                    <?= e($r['jenis_jaminan']) ?> <span class="text-danger fw-medium"><?= $antar ? '· serahkan asli ke kurir' : '· bawa asli saat mengambil' ?></span>
+                  <?php else: ?>
+                    <span class="text-danger fw-medium">Siapkan KTP / SIM asli</span>
+                  <?php endif; ?>
+                </div>
+              </div>
+            <?php endif; ?>
           </div>
         </div>
 
@@ -344,12 +427,39 @@ include __DIR__ . '/../includes/header.php';
               <i class="bi bi-qr-code me-1"></i> Kode Pengambilan
             </button>
           <?php endif; ?>
+
+          <?php if ($dalamKirim): ?>
+            <button type="button" class="btn btn-outline-custom btn-sm fw-semibold rounded-pill py-2 px-3 flex-grow-1 btn-terima"
+              data-bs-toggle="modal" data-bs-target="#modalTerima"
+              data-kode="<?= e($kode) ?>" data-paket="<?= e($r['nama_paket']) ?>" data-unit="<?= e(implode(', ', $units) ?: $r['nama_paket']) ?>"
+              data-pelanggan="<?= e($namaPelanggan) ?>" data-alamat="<?= e($lokasi) ?>" data-petugas="<?= e($namaPetugas) ?>"
+              data-wa="<?= e($waPetugas) ?>" data-jenis="<?= e($jenisJam) ?>">
+              <i class="bi bi-qr-code me-1"></i> QR Terima
+            </button>
+            <button type="button" class="btn btn-primary btn-sm fw-semibold rounded-pill py-2 px-3 flex-grow-1" data-bs-toggle="modal" data-bs-target="#lacak-<?= (int) $idx ?>">
+              <i class="bi bi-geo-alt-fill me-1"></i> Lacak Pengantaran
+            </button>
+          <?php elseif ($st === 'aktif'): ?>
+            <button type="button" class="btn btn-danger btn-sm fw-semibold rounded-pill py-2 px-3 flex-grow-1 btn-kembali"
+              data-bs-toggle="modal" data-bs-target="#modalKembali"
+              data-kode="<?= e($kode) ?>" data-unit="<?= e(implode(', ', $units) ?: $r['nama_paket']) ?>"
+              data-penjemput="<?= e($antar ? $namaPetugas : $r['nama_cabang']) ?>" data-penjemput-peran="<?= e($antar ? 'Petugas penjemput' : 'Kasir cabang') ?>"
+              data-pelanggan="<?= e($namaPelanggan) ?>" data-jenis="<?= e($jenisJam) ?>" data-diterima="<?= $diterima ? '1' : '0' ?>">
+              Stop &amp; Kembalikan
+            </button>
+            <?php if ($waPerpanjang !== ''): ?>
+              <a href="<?= e($waPerpanjang) ?>" target="_blank" rel="noopener" class="btn btn-primary btn-sm fw-semibold rounded-pill py-2 px-3 flex-grow-1">Perpanjang Sewa</a>
+            <?php else: ?>
+              <button type="button" class="btn btn-primary btn-sm fw-semibold rounded-pill py-2 px-3 flex-grow-1" disabled title="Nomor WhatsApp cabang belum diatur">Perpanjang Sewa</button>
+            <?php endif; ?>
+          <?php endif; ?>
+
           <button type="button" class="btn btn-outline-custom btn-sm rounded-pill py-2 px-3 btn-detail" data-bs-toggle="modal" data-bs-target="#modalDetailPesanan"
             data-kode="<?= e($kode) ?>" data-paket="<?= e($r['nama_paket']) ?>" data-layanan="<?= e($layananLabel[$r['tipe_layanan']] ?? '') ?>"
-            data-cabang="<?= e($r['nama_cabang'] . ', ' . $r['alamat']) ?>" data-durasi="<?= e($durasiLabel) ?>"
+            data-cabang="<?= e($lokasi) ?>" data-durasi="<?= e($durasiLabel) ?>"
             data-mulai="<?= e($tgl($r['waktu_mulai'])) ?>" data-kembali="<?= e($tgl($r['waktu_kembali_rencana'])) ?>"
             data-total="<?= e($rp($r['total_biaya'])) ?>" data-bayar="<?= e($bayarLabel . ($r['metode_pembayaran'] ? ' (' . ($metodeLabel[$r['metode_pembayaran']] ?? $r['metode_pembayaran']) . ')' : '')) ?>"
-            data-jaminan="<?= e($r['jenis_jaminan'] ?: '-') ?>" data-unit="<?= e(implode(', ', $units) ?: '-') ?>"
+            data-jaminan="<?= e(($r['jenis_jaminan'] ?: '-') . ($diterima ? ' (sudah diterima operator)' : '')) ?>" data-unit="<?= e(implode(', ', $units) ?: '-') ?>"
             data-bukti="<?= $r['file_bukti'] ? e('../modules/sewa/lihat_bukti.php?kode=' . rawurlencode($tokenKode)) : '' ?>"
             data-alasan="" data-denda="">
             <i class="bi bi-eye me-1"></i> Detail
@@ -365,9 +475,62 @@ include __DIR__ . '/../includes/header.php';
         </div>
       </div>
     </div>
+
+    <?php if ($dalamKirim):
+        // Rincian perjalanan: hanya waktu yang benar-benar tercatat di database yang ditampilkan.
+        $tl = [];
+        if ($sudahTiba) {
+            $tl[] = ['Unit Tiba di Lokasi', $tgl($r['updated_at']), 'Kurir sudah di alamat tujuan. Serahkan jaminan asli dan periksa unit bersama kurir.', true];
+            $tl[] = ['Unit Dalam Perjalanan', '', 'Kurir berangkat dari toko menuju alamat tujuan.', false];
+        } else {
+            $tl[] = ['Unit Sedang Dalam Perjalanan', '', 'Kurir sedang menuju alamat tujuan (' . $lokasi . ').', true];
+        }
+        $tl[] = ['Pembayaran Terverifikasi &amp; Unit Disiapkan', $r['waktu_verifikasi'] ? $tgl($r['waktu_verifikasi']) : '', 'Toko memeriksa unit dan menyiapkan ' . $r['nama_paket'] . '.', false];
+        if ($r['waktu_bayar']) {
+            $tl[] = ['Pembayaran Dikirim', $tgl($r['waktu_bayar']), 'Menunggu pemeriksaan petugas.', false];
+        }
+        $tl[] = ['Pesanan Dibuat', $tgl($r['created_at']), 'Unit ditahan untuk Anda.', false];
+        ob_start(); ?>
+<div class="modal fade" id="lacak-<?= (int) $idx ?>" tabindex="-1" aria-labelledby="lacakJudul-<?= (int) $idx ?>" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-0 rounded-4 shadow-lg">
+      <div class="modal-header border-bottom-0 pb-0">
+        <h5 class="modal-title fw-bold fs-6" id="lacakJudul-<?= (int) $idx ?>"><i class="bi bi-truck text-primary me-2"></i> Lacak Status Pengantaran</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+      </div>
+      <div class="modal-body">
+        <div class="d-flex align-items-center gap-3 p-3 rounded-3 border bg-light mb-3">
+          <span class="trk-ava trk-ava-lg"><i class="bi bi-person-fill"></i></span>
+          <div class="flex-grow-1" style="min-width:0">
+            <div class="fw-bold text-dark text-truncate"><?= e($namaPetugas) ?></div>
+            <div class="text-muted small">Petugas Pengantar <?= e($r['nama_cabang']) ?></div>
+            <span class="badge bg-primary-subtle text-primary mt-1"><?= e($kode) ?></span>
+          </div>
+          <?php if ($waPetugas !== ''): ?>
+            <a href="<?= e($waPetugas) ?>" target="_blank" rel="noopener" class="btn btn-success rounded-circle d-inline-flex align-items-center justify-content-center flex-shrink-0" style="width:42px;height:42px" aria-label="Hubungi petugas via WhatsApp"><i class="bi bi-whatsapp fs-5"></i></a>
+          <?php endif; ?>
+        </div>
+        <h6 class="fw-bold small mb-3">Rincian Perjalanan Pengiriman</h6>
+        <ul class="trk-tl list-unstyled small mb-0">
+          <?php foreach ($tl as [$judul, $waktuTl, $ket, $sekarangTl]): ?>
+            <li class="<?= $sekarangTl ? 'now' : '' ?>">
+              <div class="fw-bold <?= $sekarangTl ? 'text-success' : 'text-dark' ?>"><?= $judul ?></div>
+              <div class="text-muted fz-75"><?= $waktuTl !== '' ? e($waktuTl) . ' • ' : '' ?><?= e($ket) ?></div>
+            </li>
+          <?php endforeach; ?>
+        </ul>
+      </div>
+      <div class="modal-footer border-top-0 pt-0">
+        <button type="button" class="btn btn-secondary rounded-pill w-100" data-bs-dismiss="modal">Tutup Lacak</button>
+      </div>
+    </div>
+  </div>
+</div>
+    <?php $modalLacak .= ob_get_clean(); endif; ?>
     <?php endforeach; ?>
   </div>
 </div>
+<?= $modalLacak ?>
 <?php endif; ?>
 
 <!-- ============ RIWAYAT ============ -->
@@ -378,8 +541,11 @@ include __DIR__ . '/../includes/header.php';
       <h6 class="fw-bold mb-1 text-dark"><i class="bi bi-clock-history me-2 text-primary"></i> Riwayat Peminjaman</h6>
       <span class="text-muted fz-75">Transaksi yang sudah selesai atau dibatalkan</span>
     </div>
-    <div class="riwayat-aksi">
-      <div class="input-group input-group-sm riwayat-cari">
+    <div class="riwayat-aksi d-flex flex-wrap align-items-center gap-2">
+      <button type="button" id="btnUnduhRiwayat" class="btn btn-outline-primary btn-sm rounded-pill px-3 fz-75 order-2 order-md-1">
+        <i class="bi bi-download me-1"></i> Unduh Semua
+      </button>
+      <div class="input-group input-group-sm riwayat-cari order-1 order-md-2">
         <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
         <input type="search" class="form-control" id="cariPesanan" placeholder="Cari unit atau no. pesanan" aria-label="Cari riwayat" autocomplete="off">
       </div>
@@ -420,7 +586,7 @@ include __DIR__ . '/../includes/header.php';
                 : '';
             $alasan = !$selesaiOk ? (string) ($r['alasan_penolakan'] ?: 'Pesanan tidak dilanjutkan.') : '';
         ?>
-        <tr data-group="<?= $selesaiOk ? 'done' : 'cancel' ?>" data-tanggal="<?= e($tanggalIso) ?>"
+        <tr id="pesanan-<?= e($r['id_sewa']) ?>" data-group="<?= $selesaiOk ? 'done' : 'cancel' ?>" data-tanggal="<?= e($tanggalIso) ?>"
             data-cari="<?= e(strtolower($r['nama_paket'] . ' ' . $kode)) ?>">
           <td class="ps-3 pt-3 pb-3">
             <div class="d-flex align-items-center gap-3">
@@ -457,7 +623,7 @@ include __DIR__ . '/../includes/header.php';
           <td class="text-center pe-3 pt-3 pb-3 text-nowrap">
             <button type="button" class="btn btn-outline-custom btn-sm px-3 py-1 rounded-pill fz-75 btn-detail" data-bs-toggle="modal" data-bs-target="#modalDetailPesanan"
               data-kode="<?= e($kode) ?>" data-paket="<?= e($r['nama_paket']) ?>" data-layanan="<?= e($layananLabel[$r['tipe_layanan']] ?? '') ?>"
-              data-cabang="<?= e($r['nama_cabang'] . ', ' . $r['alamat']) ?>" data-durasi="<?= e($durasiLabel) ?>"
+              data-cabang="<?= e($lokasiTeks($r)) ?>" data-durasi="<?= e($durasiLabel) ?>"
               data-mulai="<?= e($tgl($r['waktu_mulai'])) ?>" data-kembali="<?= e($tgl($selesaiOk ? ($r['waktu_kembali_aktual'] ?? $r['waktu_kembali_rencana']) : $r['waktu_kembali_rencana'])) ?>"
               data-total="<?= e($rp($r['total_biaya'])) ?>" data-bayar="<?= e($bayarLabel . ($r['metode_pembayaran'] ? ' (' . ($metodeLabel[$r['metode_pembayaran']] ?? $r['metode_pembayaran']) . ')' : '')) ?>"
               data-jaminan="<?= e($r['jenis_jaminan'] ?: '-') ?>" data-unit="<?= e(implode(', ', $units) ?: '-') ?>"
@@ -542,6 +708,145 @@ include __DIR__ . '/../includes/header.php';
     </div>
   </div>
 </div>
+
+<style>
+  /* Tracker pengantaran */
+  .trk { position: relative; display: flex; justify-content: space-between; }
+  .trk-line { position: absolute; left: 16.67%; right: 16.67%; top: 17px; height: 4px; background: #dfe3ea; border-radius: 2px; }
+  .trk-fill { display: block; height: 100%; background: #0d6efd; border-radius: 2px; transition: width .4s; }
+  .trk-step { position: relative; z-index: 1; flex: 1; text-align: center; }
+  .trk-step small { display: block; margin-top: .35rem; font-size: .7rem; color: #6c757d; font-weight: 600; }
+  .trk-dot { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; background: #e9ecef; color: #6c757d; }
+  .trk-step.done .trk-dot { background: #0d6efd; color: #fff; }
+  .trk-step.done small, .trk-step.now small { color: #0d6efd; }
+  .trk-step.now .trk-dot { background: #fff; color: #0d6efd; border: 3px solid #0d6efd; box-shadow: 0 0 0 5px rgba(13, 110, 253, .15); }
+  .trk-box { background: #fff; }
+  .trk-judul { color: #0d6efd; }
+  .trk-ok .trk-judul { color: #198754; }
+  .trk-ok .trk-fill, .trk-ok .trk-step.done .trk-dot { background: #198754; }
+  .trk-ok .trk-step.done small { color: #198754; }
+  .trk-ava { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; background: #dbe7ff; color: #0d6efd; font-size: 1.1rem; }
+  .trk-ava-lg { width: 48px; height: 48px; font-size: 1.4rem; }
+  /* Rincian perjalanan */
+  .trk-tl { position: relative; padding-left: 1.4rem; }
+  .trk-tl::before { content: ""; position: absolute; left: .42rem; top: .4rem; bottom: .4rem; width: 2px; background: #dee2e6; }
+  .trk-tl li { position: relative; padding-bottom: 1rem; }
+  .trk-tl li:last-child { padding-bottom: 0; }
+  .trk-tl li::before { content: ""; position: absolute; left: -1.4rem; top: .3rem; width: .9rem; height: .9rem; border-radius: 50%; background: #ced4da; border: 2px solid #fff; }
+  .trk-tl li.now::before { background: #198754; box-shadow: 0 0 0 4px rgba(25, 135, 84, .18); }
+  /* QR */
+  .qr-box { width: 170px; height: 170px; margin: 0 auto; padding: 6px; background: #fff; border-radius: .5rem; }
+  .qr-box svg { width: 100%; height: 100%; display: block; }
+  .hs-ikon { display: flex; align-items: center; justify-content: center; width: 72px; height: 72px; border-radius: 50%; background: #198754; color: #fff; font-size: 2.2rem; }
+  .hs-ikon.gagal { background: #dc3545; }
+  .hs-ikon.info { background: #0d6efd; }
+</style>
+
+<!-- Modal: validasi serah terima unit (pesanan antar) -->
+<div class="modal fade" id="modalTerima" tabindex="-1" aria-labelledby="mtJudul" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content border-0 rounded-4 shadow-lg">
+      <div class="modal-header border-bottom-0 pb-0 align-items-start">
+        <div>
+          <h5 class="modal-title fw-bold d-flex flex-wrap align-items-center gap-2 fs-5" id="mtJudul">
+            <i class="bi bi-patch-check-fill text-primary"></i> Validasi Serah Terima Unit
+            <span class="badge bg-primary-subtle text-primary rounded-pill fw-medium fz-70"><i class="bi bi-circle-fill me-1" style="font-size:.45rem"></i> Siap Validasi / Scan</span>
+          </h5>
+          <p class="text-muted small mb-0 mt-1">Tunjukkan barcode / QR code ini kepada kurir atau petugas saat penyerahan unit di lokasi.</p>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3 bg-modal-info p-3 rounded-3 mb-3 small mx-0">
+          <div class="col-12 col-md-4"><div class="text-muted">No. Pesanan</div><div class="fw-bold text-primary" id="mtKode"></div><div class="text-muted fz-75" id="mtPaket"></div></div>
+          <div class="col-12 col-md-4"><div class="text-muted">Nama Pelanggan</div><div class="fw-bold text-dark" id="mtPelanggan"></div><div class="text-muted fz-75" id="mtAlamat"></div></div>
+          <div class="col-12 col-md-4"><div class="text-muted">Petugas Bertugas</div><div class="fw-bold text-primary" id="mtPetugas"></div></div>
+        </div>
+        <div class="border border-success-subtle rounded-3 p-3 mb-3">
+          <div class="row g-3 align-items-center">
+            <div class="col-12 col-md-5"><div class="qr-box border" id="mtQr" role="img" aria-label="QR code serah terima"></div></div>
+            <div class="col-12 col-md-7 text-center">
+              <svg id="mtBarcode" class="w-100" style="max-width:260px;height:70px"></svg>
+              <div class="d-inline-flex align-items-center gap-2 border rounded-3 px-3 py-2 mt-2 bg-light">
+                <code class="fw-bold text-dark fs-6" id="mtKode2"></code>
+                <button type="button" class="btn btn-sm btn-link p-0 text-secondary" id="mtSalin" aria-label="Salin kode"><i class="bi bi-copy"></i></button>
+              </div>
+              <div class="text-muted small mt-2"><i class="bi bi-clock me-1"></i> Berlaku sampai petugas menyelesaikan serah terima unit</div>
+            </div>
+          </div>
+        </div>
+        <div class="bg-light rounded-3 p-3 small">
+          <div class="fw-bold text-uppercase fz-70 text-secondary mb-2">Checklist serah terima bersama petugas:</div>
+          <div class="mb-1"><i class="bi bi-check-square-fill text-primary me-2"></i><span id="mtCek1"></span></div>
+          <div class="mb-1"><i class="bi bi-check-square-fill text-primary me-2"></i>Kelengkapan unit (stik, kabel, dan aksesori) dicek bersama petugas</div>
+          <div><i class="bi bi-check-square-fill text-primary me-2"></i><span id="mtCek3"></span></div>
+        </div>
+      </div>
+      <div class="modal-footer border-top-0 justify-content-center pt-0">
+        <a id="mtWa" href="#" target="_blank" rel="noopener" class="btn btn-outline-secondary rounded-pill px-4"><i class="bi bi-whatsapp me-1"></i> Hubungi Petugas via WA</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: validasi pengembalian unit & jaminan -->
+<div class="modal fade" id="modalKembali" tabindex="-1" aria-labelledby="kbJudul" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content border-0 rounded-4 shadow-lg">
+      <div class="modal-header border-bottom-0 pb-0 align-items-start">
+        <div>
+          <span class="badge bg-primary-subtle text-primary rounded-pill fw-medium fz-70 mb-2"><i class="bi bi-box-arrow-in-down me-1"></i> Tahap Selesai Sewa / Pengembalian</span>
+          <h5 class="modal-title fw-bold fs-5" id="kbJudul">Validasi Pengembalian Unit &amp; Jaminan</h5>
+          <p class="text-muted small mb-0 mt-1">Tunjukkan QR code atau barcode ini kepada petugas penjemput atau kasir cabang untuk verifikasi serah terima pengembalian konsol dan pengambilan kembali jaminan Anda.</p>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3 bg-modal-info p-3 rounded-3 mb-3 small mx-0">
+          <div class="col-12 col-md-6"><div class="text-muted">No. Pesanan / Konsol:</div><div class="fw-bold text-primary fs-6" id="kbKode"></div><div class="text-dark fz-75 fw-semibold" id="kbUnit"></div></div>
+          <div class="col-12 col-md-6"><div class="text-muted" id="kbPeran"></div><div class="fw-bold text-primary fs-6" id="kbPenjemput"></div></div>
+        </div>
+        <div class="border border-success-subtle rounded-3 p-3 mb-3 text-center" style="border-style:dashed!important">
+          <div class="qr-box border mb-2" id="kbQr" role="img" aria-label="QR code pengembalian"></div>
+          <div class="d-inline-flex align-items-center gap-2">
+            <code class="fw-bold text-dark fs-5" id="kbKode2"></code>
+            <button type="button" class="btn btn-sm btn-link p-0 text-secondary" id="kbSalin" aria-label="Salin kode"><i class="bi bi-copy"></i></button>
+          </div>
+          <div class="text-muted small mt-1"><i class="bi bi-circle-fill text-success me-1" style="font-size:.45rem"></i> Scan oleh petugas Galaxy Game untuk menyelesaikan sewa</div>
+        </div>
+        <div class="border rounded-3 p-3 bg-modal-info d-flex gap-3 align-items-start">
+          <span class="trk-ava trk-ava-lg" style="border-radius:.75rem;background:#0d6efd;color:#fff"><i class="bi bi-card-heading"></i></span>
+          <div class="flex-grow-1">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+              <div>
+                <div class="fw-bold text-primary">Pengembalian Dokumen Jaminan Fisik</div>
+                <div class="fw-bold text-dark small" id="kbJaminan"></div>
+              </div>
+              <span class="badge bg-success-subtle text-success rounded-pill d-none" id="kbDiterima"><i class="bi bi-check-circle-fill me-1"></i> Tersimpan Petugas</span>
+            </div>
+            <div class="text-muted fz-75 mt-1">Wajib diserahkan kembali secara utuh dan diperiksa bersama saat pengembalian unit berhasil diverifikasi oleh petugas.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: hasil (status berubah dari sisi toko, muncul otomatis) -->
+<div class="modal fade" id="modalHasil" tabindex="-1" aria-labelledby="hsJudul" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content rounded-4 shadow-lg text-center p-4 border border-2 border-success" id="hsBox">
+      <div class="hs-ikon mx-auto mb-3" id="hsIkon"><i class="bi bi-check-lg" id="hsIkonI"></i></div>
+      <h4 class="fw-bold mb-2" id="hsJudul"></h4>
+      <p class="text-muted mb-4" id="hsTeks"></p>
+      <div><button type="button" class="btn btn-success rounded-pill px-5 fw-semibold" id="hsTutup">Selesai</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- QR dibuat di browser (tanpa layanan pihak ketiga); versi dikunci dan diverifikasi dengan SRI -->
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"
+  integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
 
 <script>
   document.addEventListener('DOMContentLoaded', () => {
@@ -662,6 +967,138 @@ include __DIR__ . '/../includes/header.php';
       catch (err) { tombol.textContent = 'Salin manual'; }
       setTimeout(() => (tombol.innerHTML = awal), 1500);
     });
+
+    // 5. QR / barcode / salin kode (semua dibuat di browser)
+    function buatQr(el, teks) {
+      el.textContent = '';
+      if (!window.qrcode) { el.textContent = teks; return; }
+      try {
+        const qr = window.qrcode(0, 'M');
+        qr.addData(teks);
+        qr.make();
+        el.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+      } catch (err) {
+        console.error('[Pesanan] QR gagal dibuat:', err);
+        el.textContent = teks;
+      }
+    }
+    function salin(tombol, teks) {
+      const awal = tombol.innerHTML;
+      (navigator.clipboard ? navigator.clipboard.writeText(teks) : Promise.reject())
+        .then(() => { tombol.textContent = 'Tersalin'; })
+        .catch(() => { tombol.textContent = 'Salin manual'; })
+        .finally(() => setTimeout(() => (tombol.innerHTML = awal), 1500));
+    }
+
+    // 6. Modal QR Terima (pesanan antar)
+    document.querySelectorAll('.btn-terima').forEach((btn) => btn.addEventListener('click', () => {
+      const d = btn.dataset;
+      $('mtKode').textContent = d.kode;
+      $('mtKode2').textContent = d.kode;
+      $('mtPaket').textContent = d.paket;
+      $('mtPelanggan').textContent = d.pelanggan;
+      $('mtAlamat').textContent = d.alamat;
+      $('mtPetugas').textContent = d.petugas;
+      $('mtCek1').textContent = 'Unit sesuai pesanan: ' + d.unit;
+      $('mtCek3').textContent = 'Jaminan fisik ' + d.jenis + ' asli diserahkan langsung ke petugas';
+      const wa = $('mtWa');
+      wa.href = d.wa || '#';
+      wa.classList.toggle('disabled', !d.wa);
+      buatQr($('mtQr'), d.kode);
+      if (window.JsBarcode) {
+        try { window.JsBarcode('#mtBarcode', d.kode, { format: 'CODE128', displayValue: false, height: 60, margin: 0 }); }
+        catch (err) { console.error('[Pesanan] barcode gagal dibuat:', err); }
+      }
+    }));
+    $('mtSalin')?.addEventListener('click', (e) => salin(e.currentTarget, $('mtKode2').textContent));
+
+    // 7. Modal Stop & Kembalikan (validasi pengembalian + jaminan)
+    document.querySelectorAll('.btn-kembali').forEach((btn) => btn.addEventListener('click', () => {
+      const d = btn.dataset;
+      $('kbKode').textContent = d.kode;
+      $('kbKode2').textContent = d.kode;
+      $('kbUnit').textContent = d.unit;
+      $('kbPeran').textContent = d.penjemputPeran + ':';
+      $('kbPenjemput').textContent = d.penjemput;
+      $('kbJaminan').textContent = d.jenis + ' Asli an. ' + d.pelanggan;
+      tampil($('kbDiterima'), d.diterima === '1');
+      buatQr($('kbQr'), d.kode);
+    }));
+    $('kbSalin')?.addEventListener('click', (e) => salin(e.currentTarget, $('kbKode2').textContent));
+
+    // 8. Unduh semua riwayat (CSV, dibuat di browser)
+    $('btnUnduhRiwayat')?.addEventListener('click', () => {
+      const kolom = ['No. Pesanan', 'Paket', 'Layanan', 'Durasi', 'Mulai', 'Kembali', 'Total', 'Pembayaran', 'Jaminan', 'Status'];
+      const sel = (v) => {
+        let t = String(v ?? '').replace(/\s+/g, ' ').trim();
+        if (/^[=+@]|^-./.test(t)) t = "'" + t;          // cegah rumus terbaca di Excel
+        return '"' + t.replace(/"/g, '""') + '"';
+      };
+      const baris = rows.map((tr) => {
+        const b = tr.querySelector('.btn-detail');
+        if (!b) return null;
+        const d = b.dataset;
+        return [d.kode, d.paket, d.layanan, d.durasi, d.mulai, d.kembali, d.total, d.bayar, d.jaminan,
+          tr.dataset.group === 'done' ? 'Selesai' : 'Dibatalkan'];
+      }).filter(Boolean);
+      if (!baris.length) { alert('Belum ada riwayat untuk diunduh.'); return; }
+      const csv = '\ufeff' + [kolom, ...baris].map((r) => r.map(sel).join(',')).join('\r\n');
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'riwayat-pesanan-' + new Date().toISOString().slice(0, 10) + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    // 9. Pantau perubahan status dari sisi toko (verifikasi, tiba, serah terima, pengembalian)
+    const statusAwal = <?= json_encode(array_column($pesanan, 'status_sewa', 'id_sewa'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_FORCE_OBJECT) ?>;
+    const PESAN_STATUS = {
+      diantar:    { judul: 'Pembayaran Terverifikasi', teks: 'Unit Anda sedang disiapkan dan diantar ke alamat tujuan. Siapkan jaminan asli untuk diserahkan ke petugas.', jenis: 'info', ikon: 'bi-truck' },
+      siap:       { judul: 'Pembayaran Terverifikasi', teks: 'Pesanan siap diambil. Bawa jaminan asli dan tunjukkan kode pengambilan ke operator.', jenis: 'ok', ikon: 'bi-bag-check' },
+      sampai:     { judul: 'Unit Anda Telah Tiba', teks: 'Petugas sudah di lokasi. Serahkan jaminan asli dan periksa unit bersama petugas.', jenis: 'ok', ikon: 'bi-check-lg' },
+      aktif:      { judul: 'Serah Terima Berhasil', teks: 'Waktu sewa sudah dimulai. Selamat bermain!', jenis: 'ok', ikon: 'bi-controller' },
+      selesai:    { judul: 'Pengembalian Unit Berhasil', teks: 'Unit konsol dan dokumen jaminan fisik Anda telah selesai diverifikasi oleh petugas.', jenis: 'ok', ikon: 'bi-check-lg' },
+      dibatalkan: { judul: 'Pesanan Dibatalkan', teks: 'Pesanan ini telah dibatalkan. Rinciannya ada di riwayat peminjaman.', jenis: 'gagal', ikon: 'bi-x-lg' },
+    };
+    const modalHasilEl = $('modalHasil');
+    let hasilTampil = false;
+    function tampilHasil(baru) {
+      const p = PESAN_STATUS[baru];
+      if (!p || !modalHasilEl || !window.bootstrap) { location.reload(); return; }
+      hasilTampil = true;
+      document.querySelectorAll('.modal.show').forEach((m) => window.bootstrap.Modal.getInstance(m)?.hide());
+      $('hsJudul').textContent = p.judul;
+      $('hsTeks').textContent = p.teks;
+      $('hsIkonI').className = 'bi ' + p.ikon;
+      $('hsIkon').className = 'hs-ikon mx-auto mb-3' + (p.jenis === 'gagal' ? ' gagal' : p.jenis === 'info' ? ' info' : '');
+      $('hsBox').className = 'modal-content rounded-4 shadow-lg text-center p-4 border border-2 ' + (p.jenis === 'gagal' ? 'border-danger' : p.jenis === 'info' ? 'border-primary' : 'border-success');
+      window.bootstrap.Modal.getOrCreateInstance(modalHasilEl).show();
+    }
+    $('hsTutup')?.addEventListener('click', () => location.reload());
+
+    const adaBerjalan = Object.values(statusAwal).some((v) => ['menunggu', 'siap', 'diantar', 'sampai', 'aktif'].includes(v));
+    let sedangCek = false;
+    async function cekStatus() {
+      if (!adaBerjalan || hasilTampil || sedangCek || document.hidden) return;
+      sedangCek = true;
+      try {
+        const res = await fetch('pesanan_status.php', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+        if (!res.ok) return;
+        const data = await res.json();
+        for (const [id, st] of Object.entries(data.status || {})) {
+          if (statusAwal[id] && statusAwal[id] !== st) { statusAwal[id] = st; tampilHasil(st); break; }
+        }
+      } catch (err) {
+        /* sesi habis atau jaringan putus: abaikan, coba lagi pada putaran berikutnya */
+      } finally {
+        sedangCek = false;
+      }
+    }
+    setInterval(cekStatus, 10000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) cekStatus(); });
   });
 </script>
 
