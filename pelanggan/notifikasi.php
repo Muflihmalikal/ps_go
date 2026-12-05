@@ -73,6 +73,7 @@ function notif_dari_pesanan(array $r, DateTimeImmutable $sekarang): array
     $batas   = notif_waktu($r['batas_bayar']);
     $update  = notif_waktu($r['updated_at']) ?? $dibuat;
     $berjalan = in_array($st, ['aktif', 'habis', 'terlambat'], true);
+    $antar   = ($r['tipe_layanan'] ?? '') === 'delivery';
     $urlPesanan = 'Pesanan.php#pesanan-' . $kode;
     $urlBayar   = 'pembayaran.php?kode=' . rawurlencode(encrypt_id($kode));
     $n = [];
@@ -104,17 +105,22 @@ function notif_dari_pesanan(array $r, DateTimeImmutable $sekarang): array
 
     if ($bayar === 'lunas' && !in_array($st, ['dibatalkan', 'ditolak'], true) && notif_waktu($r['waktu_verifikasi'])) {
         $pesan = 'Pembayaran pesanan ' . $kode . ' (' . $paket . ') sudah diverifikasi petugas.';
-        if ($st === 'siap') {
+        if ($st === 'siap' && !$antar) {
             $pesan .= ' Ambil di toko pada ' . notif_tgl($mulai) . ' dan bawa ' . $jaminan . ' asli.';
         }
         $tambah('terverifikasi', 'sukses', 'bi-patch-check-fill', 'Pembayaran terverifikasi', $pesan,
             notif_waktu($r['waktu_verifikasi']), $urlPesanan);
     }
 
-    // --- pengantaran ---
+    // --- pengantaran: persiapan toko -> kurir berangkat (OTW) -> tiba ---
+    if ($st === 'siap' && $antar) {
+        $tambah('persiapan', 'info', 'bi-box-seam', 'Pesanan sedang disiapkan',
+            'Toko memeriksa unit dan menyiapkan pengantaran pesanan ' . $kode . '. Anda akan dikabari saat kurir berangkat.',
+            notif_waktu($r['waktu_verifikasi']) ?? $update, $urlPesanan);
+    }
     if ($st === 'diantar') {
-        $tambah('diantar', 'info', 'bi-truck', 'Unit sedang diantar',
-            'Petugas menuju alamat Anda untuk pesanan ' . $kode . '. Siapkan ' . $jaminan . ' asli untuk diserahkan.',
+        $tambah('diantar', 'info', 'bi-truck', 'Kurir berangkat',
+            'Unit pesanan ' . $kode . ' sedang diantar ke alamat Anda. Siapkan ' . $jaminan . ' asli untuk diserahkan.',
             $update, $urlPesanan);
     }
     if ($st === 'sampai') {

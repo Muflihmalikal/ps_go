@@ -266,9 +266,11 @@ include __DIR__ . '/../includes/header.php';
         $durasiLabel = (int) $r['durasi'] . ($r['tipe_sewa'] === 'harian' ? ' Hari' : ' Jam');
         $menungguVerif = $st === 'menunggu' && $r['status_bayar'] === 'menunggu_verifikasi';
         $bisaBatal = $st === 'menunggu' && !in_array($r['status_bayar'], ['menunggu_verifikasi', 'lunas'], true);
+        $persiapan = $st === 'siap' && $r['tipe_layanan'] === 'delivery';   // antar: terverifikasi, toko menyiapkan, kurir belum berangkat
         $statusBadge = match (true) {
             $telat                => ['Waktu Habis · Segera Kembalikan', 'bg-danger-subtle text-danger border border-danger-subtle', 'bi-alarm'],
             $st === 'aktif'       => ['Sedang Aktif Dimainkan', 'bg-primary-subtle text-primary border border-primary-subtle', 'bi-controller'],
+            $persiapan            => ['Persiapan Pengantaran', 'bg-info-subtle text-info-emphasis border border-info-subtle', 'bi-box-seam'],
             $st === 'siap'        => ['Siap Diambil', 'bg-success-subtle text-success border border-success-subtle', 'bi-bag-check'],
             $st === 'diantar'     => ['Sedang Dikirim Kurir', 'bg-warning-subtle text-warning-emphasis border border-warning-subtle', 'bi-truck'],
             $st === 'sampai'      => ['Pesanan Tiba & Pasang', 'bg-success-subtle text-success border border-success-subtle', 'bi-check-circle-fill'],
@@ -280,13 +282,13 @@ include __DIR__ . '/../includes/header.php';
 
         // --- data khusus tampilan antar / kembali ---
         $antar       = $r['tipe_layanan'] === 'delivery';
-        $dalamKirim  = in_array($st, ['diantar', 'sampai'], true);
+        $dalamKirim  = $persiapan || in_array($st, ['diantar', 'sampai'], true);
         $sudahTiba   = $st === 'sampai';
         $jenisJam    = $r['jenis_jaminan'] ?: 'KTP / SIM';
         $diterima    = $jaminanDiterima($r);
         $lokasi      = $lokasiTeks($r);
         $namaPetugas = $r['nama_operator'] ?: 'Petugas ' . $r['nama_cabang'];
-        $waPetugas   = $waLink($r['wa_operator'] ?: $r['wa_cabang'], 'Halo, saya ' . $namaPelanggan . ' (pesanan ' . $kode . '). ');
+        $waPetugas   = $waLink(($persiapan ? null : $r['wa_operator']) ?: $r['wa_cabang'], 'Halo, saya ' . $namaPelanggan . ' (pesanan ' . $kode . '). ');
         $waPerpanjang = $waLink($r['wa_cabang'], 'Halo ' . $r['nama_cabang'] . ', saya ' . $namaPelanggan . ' ingin memperpanjang sewa pesanan '
             . $kode . ' (' . $r['nama_paket'] . '). Mohon info ketersediaan dan biayanya.');
     ?>
@@ -314,12 +316,13 @@ include __DIR__ . '/../includes/header.php';
             <div class="trk-box p-3 rounded-4 border mb-3 <?= $sudahTiba ? 'trk-ok' : '' ?>">
               <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-2">
                 <span class="fw-bold small trk-judul"><i class="bi bi-truck me-1"></i> Status Pengantaran:</span>
-                <span class="fw-bold trk-judul"><?= $sudahTiba ? 'Unit Telah Tiba' : 'Sedang Menuju Lokasi' ?></span>
+                <span class="fw-bold trk-judul"><?= $sudahTiba ? 'Unit Telah Tiba' : ($persiapan ? 'Toko Menyiapkan Unit' : 'Sedang Menuju Lokasi') ?></span>
               </div>
-              <div class="trk">
-                <div class="trk-line"><span class="trk-fill" style="width: <?= $sudahTiba ? 100 : 50 ?>%"></span></div>
+              <div class="trk trk-4">
+                <div class="trk-line"><span class="trk-fill" style="width: <?= $sudahTiba ? 100 : ($persiapan ? 33 : 67) ?>%"></span></div>
                 <div class="trk-step done"><span class="trk-dot"><i class="bi bi-check-lg"></i></span><small>Dicek Toko</small></div>
-                <div class="trk-step <?= $sudahTiba ? 'done' : 'now' ?>"><span class="trk-dot"><i class="bi bi-truck"></i></span><small>Otw Kurir</small></div>
+                <div class="trk-step <?= $persiapan ? 'now' : 'done' ?>"><span class="trk-dot"><i class="bi <?= $persiapan ? 'bi-box-seam' : 'bi-check-lg' ?>"></i></span><small>Persiapan</small></div>
+                <div class="trk-step <?= $sudahTiba ? 'done' : ($persiapan ? '' : 'now') ?>"><span class="trk-dot"><i class="bi bi-truck"></i></span><small>Otw Kurir</small></div>
                 <div class="trk-step <?= $sudahTiba ? 'done' : '' ?>"><span class="trk-dot"><i class="bi <?= $sudahTiba ? 'bi-check-lg' : 'bi-house-door' ?>"></i></span><small>Tiba &amp; Pasang</small></div>
               </div>
               <div class="small text-muted mt-3"><i class="bi bi-geo-alt-fill text-danger me-1"></i> <?= e($lokasi) ?></div>
@@ -351,7 +354,7 @@ include __DIR__ . '/../includes/header.php';
             <div class="bg-warning-subtle bg-opacity-25 p-3 rounded-4 border border-warning-subtle mb-3 small">
               <?php if ($menungguVerif): ?>
                 <div class="fw-bold text-dark mb-1"><i class="bi bi-hourglass-split text-warning me-1"></i> Bukti sedang diperiksa operator</div>
-                Setelah disetujui, status berubah menjadi "<?= $antar ? 'Sedang Dikirim Kurir' : 'Siap Diambil' ?>". Unit tetap ditahan untuk Anda.
+                Setelah disetujui, status berubah menjadi "<?= $antar ? 'Persiapan Pengantaran' : 'Siap Diambil' ?>". Unit tetap ditahan untuk Anda.
               <?php elseif ($r['metode_pembayaran'] === 'cod'): ?>
                 <div class="fw-bold text-dark mb-1"><i class="bi bi-cash-coin text-info me-1"></i> Bayar tunai di toko</div>
                 Datang pada jadwal mulai dan bayar <strong><?= e($rp($r['total_biaya'])) ?></strong>. Pesanan dibatalkan otomatis bila Anda belum datang sampai <?= e($tgl($r['batas_bayar'])) ?>.
@@ -377,8 +380,8 @@ include __DIR__ . '/../includes/header.php';
                 <div class="bg-light p-2 rounded-3 border h-100 d-flex align-items-center gap-2">
                   <span class="trk-ava"><i class="bi bi-person-fill"></i></span>
                   <div style="min-width:0">
-                    <strong class="text-dark d-block text-truncate"><?= e($namaPetugas) ?></strong>
-                    <span class="fz-70">Petugas Pengantar <?= e($r['nama_cabang']) ?></span>
+                    <strong class="text-dark d-block text-truncate"><?= e($persiapan ? $r['nama_cabang'] : $namaPetugas) ?></strong>
+                    <span class="fz-70"><?= $persiapan ? 'Menyiapkan pengantaran, kurir belum berangkat' : 'Petugas Pengantar ' . e($r['nama_cabang']) ?></span>
                   </div>
                 </div>
               </div>
@@ -421,7 +424,7 @@ include __DIR__ . '/../includes/header.php';
               <?= $menungguVerif ? 'Lihat Status Pembayaran' : ($r['status_bayar'] === 'ditolak' ? 'Kirim Ulang Bukti' : ($r['metode_pembayaran'] === 'cod' ? 'Ubah Metode Bayar' : 'Bayar Sekarang')) ?>
             </a>
           <?php endif; ?>
-          <?php if ($st === 'siap'): ?>
+          <?php if ($st === 'siap' && !$persiapan): ?>
             <button type="button" class="btn btn-primary btn-sm fw-semibold rounded-pill py-2 px-3 flex-grow-1 btn-kode"
               data-kode="<?= e($kode) ?>" data-paket="<?= e($r['nama_paket']) ?>" data-bs-toggle="modal" data-bs-target="#modalKode">
               <i class="bi bi-qr-code me-1"></i> Kode Pengambilan
@@ -429,6 +432,7 @@ include __DIR__ . '/../includes/header.php';
           <?php endif; ?>
 
           <?php if ($dalamKirim): ?>
+            <?php if (!$persiapan): ?>
             <button type="button" class="btn btn-outline-custom btn-sm fw-semibold rounded-pill py-2 px-3 flex-grow-1 btn-terima"
               data-bs-toggle="modal" data-bs-target="#modalTerima"
               data-kode="<?= e($kode) ?>" data-paket="<?= e($r['nama_paket']) ?>" data-unit="<?= e(implode(', ', $units) ?: $r['nama_paket']) ?>"
@@ -436,6 +440,7 @@ include __DIR__ . '/../includes/header.php';
               data-wa="<?= e($waPetugas) ?>" data-jenis="<?= e($jenisJam) ?>">
               <i class="bi bi-qr-code me-1"></i> QR Terima
             </button>
+            <?php endif; ?>
             <button type="button" class="btn btn-primary btn-sm fw-semibold rounded-pill py-2 px-3 flex-grow-1" data-bs-toggle="modal" data-bs-target="#lacak-<?= (int) $idx ?>">
               <i class="bi bi-geo-alt-fill me-1"></i> Lacak Pengantaran
             </button>
@@ -481,11 +486,12 @@ include __DIR__ . '/../includes/header.php';
         $tl = [];
         if ($sudahTiba) {
             $tl[] = ['Unit Tiba di Lokasi', $tgl($r['updated_at']), 'Kurir sudah di alamat tujuan. Serahkan jaminan asli dan periksa unit bersama kurir.', true];
-            $tl[] = ['Unit Dalam Perjalanan', '', 'Kurir berangkat dari toko menuju alamat tujuan.', false];
-        } else {
-            $tl[] = ['Unit Sedang Dalam Perjalanan', '', 'Kurir sedang menuju alamat tujuan (' . $lokasi . ').', true];
+            $tl[] = ['Kurir Berangkat', '', 'Kurir berangkat dari toko menuju alamat tujuan.', false];
+        } elseif (!$persiapan) {
+            $tl[] = ['Kurir Berangkat, Unit Dalam Perjalanan', $tgl($r['updated_at']), 'Kurir sedang menuju alamat tujuan (' . $lokasi . ').', true];
         }
-        $tl[] = ['Pembayaran Terverifikasi &amp; Unit Disiapkan', $r['waktu_verifikasi'] ? $tgl($r['waktu_verifikasi']) : '', 'Toko memeriksa unit dan menyiapkan ' . $r['nama_paket'] . '.', false];
+        $tl[] = ['Toko Menyiapkan Pengantaran', $persiapan && $r['waktu_verifikasi'] ? $tgl($r['waktu_verifikasi']) : '', 'Petugas memeriksa dan mengemas ' . $r['nama_paket'] . '. Kurir berangkat setelah semuanya siap.', $persiapan];
+        $tl[] = ['Pembayaran Terverifikasi', $r['waktu_verifikasi'] ? $tgl($r['waktu_verifikasi']) : '', 'Petugas memeriksa pembayaran Anda dan unit dialokasikan.', false];
         if ($r['waktu_bayar']) {
             $tl[] = ['Pembayaran Dikirim', $tgl($r['waktu_bayar']), 'Menunggu pemeriksaan petugas.', false];
         }
@@ -502,8 +508,8 @@ include __DIR__ . '/../includes/header.php';
         <div class="d-flex align-items-center gap-3 p-3 rounded-3 border bg-light mb-3">
           <span class="trk-ava trk-ava-lg"><i class="bi bi-person-fill"></i></span>
           <div class="flex-grow-1" style="min-width:0">
-            <div class="fw-bold text-dark text-truncate"><?= e($namaPetugas) ?></div>
-            <div class="text-muted small">Petugas Pengantar <?= e($r['nama_cabang']) ?></div>
+            <div class="fw-bold text-dark text-truncate"><?= e($persiapan ? $r['nama_cabang'] : $namaPetugas) ?></div>
+            <div class="text-muted small"><?= $persiapan ? 'Toko menyiapkan pengantaran' : 'Petugas Pengantar ' . e($r['nama_cabang']) ?></div>
             <span class="badge bg-primary-subtle text-primary mt-1"><?= e($kode) ?></span>
           </div>
           <?php if ($waPetugas !== ''): ?>
@@ -713,6 +719,7 @@ include __DIR__ . '/../includes/header.php';
   /* Tracker pengantaran */
   .trk { position: relative; display: flex; justify-content: space-between; }
   .trk-line { position: absolute; left: 16.67%; right: 16.67%; top: 17px; height: 4px; background: #dfe3ea; border-radius: 2px; }
+  .trk-4 .trk-line { left: 12.5%; right: 12.5%; }
   .trk-fill { display: block; height: 100%; background: #0d6efd; border-radius: 2px; transition: width .4s; }
   .trk-step { position: relative; z-index: 1; flex: 1; text-align: center; }
   .trk-step small { display: block; margin-top: .35rem; font-size: .7rem; color: #6c757d; font-weight: 600; }
@@ -1054,9 +1061,10 @@ include __DIR__ . '/../includes/header.php';
     });
 
     // 9. Pantau perubahan status dari sisi toko (verifikasi, tiba, serah terima, pengembalian)
-    const statusAwal = <?= json_encode(array_column($pesanan, 'status_sewa', 'id_sewa'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_FORCE_OBJECT) ?>;
+    const statusAwal = <?= json_encode(array_combine(array_column($pesanan, 'id_sewa'), array_map(static fn(array $p): string => $p['status_sewa'] === 'siap' && $p['tipe_layanan'] === 'delivery' ? 'persiapan' : $p['status_sewa'], $pesanan)), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_FORCE_OBJECT) ?>;
     const PESAN_STATUS = {
-      diantar:    { judul: 'Pembayaran Terverifikasi', teks: 'Unit Anda sedang disiapkan dan diantar ke alamat tujuan. Siapkan jaminan asli untuk diserahkan ke petugas.', jenis: 'info', ikon: 'bi-truck' },
+      persiapan:  { judul: 'Pembayaran Terverifikasi', teks: 'Toko sedang memeriksa dan menyiapkan unit untuk diantar. Anda akan dikabari saat kurir berangkat.', jenis: 'info', ikon: 'bi-box-seam' },
+      diantar:    { judul: 'Kurir Berangkat', teks: 'Unit Anda sedang dalam perjalanan ke alamat tujuan. Siapkan jaminan asli untuk diserahkan ke petugas.', jenis: 'info', ikon: 'bi-truck' },
       siap:       { judul: 'Pembayaran Terverifikasi', teks: 'Pesanan siap diambil. Bawa jaminan asli dan tunjukkan kode pengambilan ke operator.', jenis: 'ok', ikon: 'bi-bag-check' },
       sampai:     { judul: 'Unit Anda Telah Tiba', teks: 'Petugas sudah di lokasi. Serahkan jaminan asli dan periksa unit bersama petugas.', jenis: 'ok', ikon: 'bi-check-lg' },
       aktif:      { judul: 'Serah Terima Berhasil', teks: 'Waktu sewa sudah dimulai. Selamat bermain!', jenis: 'ok', ikon: 'bi-controller' },
@@ -1079,7 +1087,7 @@ include __DIR__ . '/../includes/header.php';
     }
     $('hsTutup')?.addEventListener('click', () => location.reload());
 
-    const adaBerjalan = Object.values(statusAwal).some((v) => ['menunggu', 'siap', 'diantar', 'sampai', 'aktif'].includes(v));
+    const adaBerjalan = Object.values(statusAwal).some((v) => ['menunggu', 'persiapan', 'siap', 'diantar', 'sampai', 'aktif'].includes(v));
     let sedangCek = false;
     async function cekStatus() {
       if (!adaBerjalan || hasilTampil || sedangCek || document.hidden) return;
