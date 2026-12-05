@@ -959,32 +959,27 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
                                             </button>
 
                                             <?php if ($r['status_sewa'] === 'menunggu'): ?>
-                                                <button type="button" class="btn btn-sm btn-success btn-open-verify" title="Verifikasi" data-bs-toggle="modal" data-bs-target="#modalVerifikasi">
-                                                    <i class="bi bi-check-lg"></i>
-                                                </button>
-                                                <button type="button" class="btn btn-sm btn-danger btn-open-reject" title="Tolak" data-bs-toggle="modal" data-bs-target="#modalTolak">
-                                                    <i class="bi bi-x-lg"></i>
+                                                <button type="button" class="btn btn-sm btn-success rounded-pill btn-open-verify" data-bs-toggle="modal" data-bs-target="#modalVerifikasi">
+                                                    <i class="bi bi-patch-check me-1"></i> Verifikasi Pembayaran
                                                 </button>
                                             <?php elseif ($r['status_sewa'] === 'siap' && $r['tipe_layanan'] === 'delivery'): ?>
-                                                <form method="post" action="<?= admin_escape($returnUrl) ?>" class="d-inline"
-                                                    onsubmit="return confirm('Berangkat mengantar pesanan #<?= admin_escape($kodePendek) ?> sekarang? Pelanggan akan melihat status Otw Kurir.')">
-                                                    <?= csrf_field() ?>
-                                                    <input type="hidden" name="action" value="advance">
-                                                    <input type="hidden" name="id_sewa" value="<?= admin_escape($r['id_sewa']) ?>">
-                                                    <button type="submit" class="btn btn-sm btn-primary rounded-pill btn-otw"><i class="bi bi-truck me-1"></i> OTW Antar</button>
-                                                </form>
+                                                <button type="button" class="btn btn-sm btn-primary rounded-pill btn-otw btn-open-advance"
+                                                    data-mode="otw"
+                                                    data-kode="#<?= admin_escape($kodePendek) ?>"
+                                                    data-bs-toggle="modal" data-bs-target="#modalAdvance">
+                                                    <i class="bi bi-truck me-1"></i> OTW Antar
+                                                </button>
                                             <?php elseif (in_array($r['status_sewa'], ['diantar', 'siap', 'sampai'], true)): ?>
                                                 <?php if ($r['status_sewa'] === 'diantar'): ?>
-                                                    <form method="post" action="<?= admin_escape($returnUrl) ?>" class="d-inline"
-                                                        onsubmit="return confirm('Catat bahwa unit sudah tiba di alamat pelanggan?')">
-                                                        <?= csrf_field() ?>
-                                                        <input type="hidden" name="action" value="advance">
-                                                        <input type="hidden" name="id_sewa" value="<?= admin_escape($r['id_sewa']) ?>">
-                                                        <button type="submit" class="btn btn-sm btn-outline-primary rounded-pill">Konfirmasi Sampai</button>
-                                                    </form>
+                                                    <button type="button" class="btn btn-sm btn-outline-primary rounded-pill btn-open-advance"
+                                                        data-mode="sampai"
+                                                        data-kode="#<?= admin_escape($kodePendek) ?>"
+                                                        data-bs-toggle="modal" data-bs-target="#modalAdvance">
+                                                        Konfirmasi Sampai
+                                                    </button>
                                                 <?php endif; ?>
                                                 <button type="button" class="btn btn-sm btn-primary rounded-pill btn-open-handover" data-bs-toggle="modal" data-bs-target="#modalSerahkan">
-                                                    Serahkan &amp; Mulai
+                                                    Serahkan & Mulai
                                                 </button>
                                             <?php elseif ($isActiveState): ?>
                                                 <button type="button" class="btn btn-sm btn-primary rounded-pill btn-open-checkout" data-bs-toggle="modal" data-bs-target="#modalCheckout">
@@ -1316,12 +1311,17 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
                             </div>
                         </div>
                         <small class="text-muted d-block mt-3">
-                            <i class="bi bi-info-circle me-1"></i>Jaminan asli diterima dan dicatat saat serah terima unit (tombol <strong>Serahkan &amp; Mulai</strong>).
+                            <i class="bi bi-info-circle me-1"></i>Jaminan asli diterima dan dicatat saat serah terima unit (tombol <strong>Serahkan & Mulai</strong>).
                         </small>
                     </div>
-                    <div class="modal-footer border-0 pt-0">
-                        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
-                        <button type="submit" id="vSubmit" class="btn btn-success rounded-pill px-4" disabled><i class="bi bi-patch-check me-1"></i> Setujui &amp; Verifikasi</button>
+                    <div class="modal-footer border-0 pt-0 justify-content-between">
+                        <button type="button" id="vBtnTolak" class="btn btn-danger rounded-pill px-4" data-bs-toggle="modal" data-bs-target="#modalTolak">
+                            <i class="bi bi-x-lg me-1"></i> Tolak
+                        </button>
+                        <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-light rounded-pill" data-bs-dismiss="modal">Batal</button>
+                            <button type="submit" id="vSubmit" class="btn btn-success rounded-pill px-4" disabled><i class="bi bi-patch-check me-1"></i> Setujui & Verifikasi</button>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -1393,7 +1393,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
                     </div>
                     <div class="modal-footer border-0 pt-0">
                         <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
-                        <button type="submit" id="shSubmit" class="btn btn-primary rounded-pill px-4" disabled><i class="bi bi-box-arrow-up-right me-1"></i> Serahkan &amp; Mulai Sewa</button>
+                        <button type="submit" id="shSubmit" class="btn btn-primary rounded-pill px-4" disabled><i class="bi bi-box-arrow-up-right me-1"></i> Serahkan & Mulai Sewa</button>
                     </div>
                 </form>
             </div>
@@ -1446,6 +1446,46 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
                     <div class="modal-footer border-0 pt-0">
                         <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
                         <button type="submit" class="btn btn-danger rounded-pill px-4">Tolak Pesanan</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 6: KONFIRMASI PENGANTARAN (OTW ANTAR / KONFIRMASI SAMPAI) -->
+    <div class="modal fade" id="modalAdvance" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content rounded-4 border-0">
+                <div class="modal-header border-0 pb-0">
+                    <div>
+                        <h5 class="modal-title fw-bold" id="advTitle">
+                            <i class="bi bi-truck text-primary me-2"></i>Berangkat Mengantar <span id="advKode" class="text-primary"></span>
+                        </h5>
+                        <small class="text-muted" id="advSubtitle">Konfirmasi keberangkatan kurir untuk pesanan delivery.</small>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <form method="post" action="<?= admin_escape($returnUrl) ?>">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="advance">
+                    <input type="hidden" name="id_sewa" id="advInputId" value="">
+                    <div class="modal-body">
+                        <div class="p-3 bg-light rounded-4 mb-3">
+                            <table class="table table-borderless table-sm mb-0">
+                                <tr><td class="text-muted ps-0">Pelanggan</td><td class="text-end fw-semibold" id="advNama">-</td></tr>
+                                <tr><td class="text-muted ps-0">Paket & Unit</td><td class="text-end fw-semibold text-primary" id="advUnit">-</td></tr>
+                                <tr><td class="text-muted ps-0">Alamat Tujuan</td><td class="text-end" id="advAlamat">-</td></tr>
+                            </table>
+                        </div>
+                        <p class="small text-muted mb-0" id="advPesan">
+                            Berangkat mengantar pesanan ini sekarang? Pelanggan akan melihat status <strong>Otw Kurir</strong>.
+                        </p>
+                    </div>
+                    <div class="modal-footer border-0 pt-0">
+                        <button type="button" class="btn btn-light rounded-pill" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" id="advSubmit" class="btn btn-primary rounded-pill px-4">
+                            <i class="bi bi-truck me-1"></i> Ya, OTW Antar
+                        </button>
                     </div>
                 </form>
             </div>
@@ -1705,13 +1745,38 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
             if (!$('coKode').readOnly && $('modalCheckout').dataset.butuhKode === '1') $('coKode').focus();
         });
 
-        // 5. Pengisian Modal Tolak
-        document.querySelectorAll('.btn-open-reject').forEach(btn => {
+        // 5. Pengisian Modal Tolak (dipicu dari tombol Tolak di dalam Modal Verifikasi)
+        $('vBtnTolak')?.addEventListener('click', () => {
+            $('rjId').textContent = $('vInputId').value;
+            $('rjInputId').value = $('vInputId').value;
+            $('rjNama').textContent = $('vNama').textContent;
+            $('rjAlasan').value = '';
+        });
+
+        // 5a-2. Pengisian Modal Konfirmasi Pengantaran (OTW Antar & Konfirmasi Sampai)
+        document.querySelectorAll('.btn-open-advance').forEach(btn => {
             btn.addEventListener('click', () => {
                 const tr = btn.closest('tr');
-                document.getElementById('rjId').textContent = tr.dataset.id;
-                document.getElementById('rjInputId').value = tr.dataset.id;
-                document.getElementById('rjNama').textContent = tr.dataset.nama;
+                const d = tr.dataset;
+                const mode = btn.dataset.mode || 'otw';
+                const kodePendek = btn.dataset.kode || d.id;
+
+                $('advInputId').value = d.id;
+                $('advNama').textContent = d.nama;
+                $('advUnit').textContent = d.unit;
+                $('advAlamat').textContent = d.alamat;
+
+                if (mode === 'sampai') {
+                    $('advTitle').innerHTML = '<i class="bi bi-geo-alt text-primary me-2"></i>Konfirmasi Sampai <span class="text-primary">' + kodePendek + '</span>';
+                    $('advSubtitle').textContent = 'Catat kedatangan unit di alamat pelanggan.';
+                    $('advPesan').innerHTML = 'Catat bahwa unit untuk pesanan <strong>' + kodePendek + '</strong> sudah tiba di alamat pelanggan?';
+                    $('advSubmit').innerHTML = '<i class="bi bi-check2-circle me-1"></i> Ya, Sudah Sampai';
+                } else {
+                    $('advTitle').innerHTML = '<i class="bi bi-truck text-primary me-2"></i>Berangkat Mengantar <span class="text-primary">' + kodePendek + '</span>';
+                    $('advSubtitle').textContent = 'Konfirmasi keberangkatan kurir untuk pesanan delivery.';
+                    $('advPesan').innerHTML = 'Berangkat mengantar pesanan <strong>' + kodePendek + '</strong> sekarang? Pelanggan akan melihat status <strong>Otw Kurir</strong>.';
+                    $('advSubmit').innerHTML = '<i class="bi bi-truck me-1"></i> Ya, OTW Antar';
+                }
             });
         });
 
