@@ -22,7 +22,8 @@
 | **Auth & Security** | Registrasi pelanggan, login multi-role (Admin/Pelanggan), logout, proteksi session, dan CSRF protection. |
 | **Katalog & Unit** | Display status unit real-time (tersedia/disewa), filter jenis konsol (PS3, PS4, Playbox), dan toggle tarif (Weekday/Weekend). |
 | **Transaksi & Rental** | Booking unit, pemilihan durasi sewa (12/24 jam), kalkulasi harga otomatis, dan riwayat pesanan pelanggan. |
-| **Panel Admin** | Manajemen status unit fisik, pengawasan transaksi aktif, dan kelola paket sewa. |
+| **Panel Admin** | Manajemen unit dan penyewaan, verifikasi akun pelanggan, statistik frekuensi/nilai transaksi, serta pencatatan pengeluaran cabang. |
+| **Panel Owner** | Akses menu admin/operator, statistik pelanggan, pencatatan pengeluaran, dan laporan pendapatan serta pengeluaran per cabang/periode. |
 
 ---
 
@@ -54,7 +55,10 @@ ps_go/
 ├── admin/                # PANEL KHUSUS PENGELOLA / OPERATOR
 │   ├── index.php         # Dashboard utama admin & statistik rental
 │   ├── penyewaan.php     # Manajemen transaksi penyewaan aktif & histori
-│   └── unit-ps.php       # Kelola unit fisik PlayStation (tambah, edit status)
+│   ├── unit-ps.php       # Kelola unit fisik PlayStation (tambah, edit status)
+│   ├── pelanggan.php     # Verifikasi akun & statistik transaksi pelanggan
+│   ├── pengeluaran.php   # Catat dan pantau pengeluaran cabang
+│   └── laporan.php       # Laporan pendapatan/pengeluaran khusus owner
 │
 ├── assets/               # ASET STATIS FRONTEND
 │   ├── css/              # File stylesheet kustom
@@ -113,6 +117,9 @@ ps_go/
 * Berisi halaman khusus dengan proteksi `require_role(['admin', 'owner', 'operator'])`.
 * **`unit-ps.php`**: Mengelola paket, tarif weekday/weekend, stok unit, serta status kondisi unit langsung di database.
 * **`penyewaan.php`**: Memproses sewa di tempat, verifikasi atau penolakan booking, tahap pengantaran/serah-terima, check-out, pengembalian stok, dan denda keterlambatan.
+* **`pelanggan.php`**: Verifikasi akun pelanggan dan pemantauan jumlah serta nilai transaksi per pelanggan.
+* **`pengeluaran.php`**: Mencatat pengeluaran operasional dan menampilkan catatan bulan berjalan untuk cabang.
+* **`laporan.php`**: Laporan pendapatan lunas, pengeluaran, dan selisih bulanan khusus owner.
 * **`_common.php`**: Menyediakan layout admin bersama, pembatasan data berdasarkan cabang, dan utilitas tampilan.
 
 #### 6. Folder `pelanggan/`

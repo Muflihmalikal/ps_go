@@ -1,48 +1,55 @@
 <?php
-require_once __DIR__ . '/../config/koneksi.php';
-require_once __DIR__ . '/../includes/auth.php';
-require_role(['owner', 'admin', 'operator']);
+require_once __DIR__ . '/_common.php';
 
 $user = current_user();
+[$branches, $branchId, $branch, $branchError] = admin_branch_context($pdo, $user);
+admin_page_header('Dashboard ' . ucfirst($user['role']), 'dashboard', $branch, $branches, $branchId);
 ?>
-<!doctype html>
-<html lang="id">
-
-<head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Dashboard Admin - PS Rental</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" />
-</head>
-
-<body class="bg-light">
-    <main class="container py-5">
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
-            <div>
-                <span class="text-primary fw-semibold"><i class="bi bi-controller me-1"></i> PS Rental</span>
-                <h1 class="h3 fw-bold mt-2 mb-1">Dashboard <?= htmlspecialchars(ucfirst($user['role']), ENT_QUOTES, 'UTF-8') ?></h1>
-                <p class="text-muted mb-0">Selamat datang, <?= htmlspecialchars($user['nama'], ENT_QUOTES, 'UTF-8') ?>.</p>
-            </div>
-            <a href="../logout.php" class="btn btn-outline-secondary"><i class="bi bi-box-arrow-right me-1"></i> Logout</a>
+<section class="mb-4">
+    <p class="text-muted">Selamat datang, <?= admin_escape($user['nama'] ?? '') ?>. Pilih menu untuk melanjutkan.</p>
+    <?php if ($branchError): ?>
+        <div class="alert alert-warning rounded-4"><?= admin_escape($branchError) ?></div>
+    <?php endif; ?>
+</section>
+<div class="row g-3">
+    <div class="col-sm-6 col-xl-4">
+        <a href="penyewaan.php<?= $branchId ? admin_branch_query($branchId) : '' ?>" class="card card-body h-100 text-decoration-none shadow-sm">
+            <span class="fs-2 text-primary"><i class="bi bi-receipt"></i></span>
+            <h2 class="h5 text-dark mt-3">Kelola Penyewaan</h2>
+            <span class="text-muted">Pantau transaksi, pembayaran, dan status penyewaan.</span>
+        </a>
+    </div>
+    <div class="col-sm-6 col-xl-4">
+        <a href="unit-ps.php<?= $branchId ? admin_branch_query($branchId) : '' ?>" class="card card-body h-100 text-decoration-none shadow-sm">
+            <span class="fs-2 text-primary"><i class="bi bi-controller"></i></span>
+            <h2 class="h5 text-dark mt-3">Kelola Unit PS</h2>
+            <span class="text-muted">Kelola unit, ketersediaan, dan paket sewa.</span>
+        </a>
+    </div>
+    <?php if (in_array(($user['role'] ?? ''), ['admin', 'owner'], true)): ?>
+        <div class="col-sm-6 col-xl-4">
+            <a href="pelanggan.php<?= $branchId ? admin_branch_query($branchId) : '' ?>" class="card card-body h-100 text-decoration-none shadow-sm">
+                <span class="fs-2 text-primary"><i class="bi bi-people"></i></span>
+                <h2 class="h5 text-dark mt-3">Pelanggan</h2>
+                <span class="text-muted">Verifikasi akun dan pantau riwayat transaksi pelanggan.</span>
+            </a>
         </div>
-        <div class="row g-3">
-            <div class="col-md-6">
-                <a href="penyewaan.php" class="card card-body h-100 text-decoration-none shadow-sm">
-                    <span class="fs-2 text-primary"><i class="bi bi-receipt"></i></span>
-                    <h2 class="h5 text-dark mt-3">Kelola Penyewaan</h2>
-                    <span class="text-muted">Buka halaman penyewaan admin.</span>
-                </a>
-            </div>
-            <div class="col-md-6">
-                <a href="unit-ps.php" class="card card-body h-100 text-decoration-none shadow-sm">
-                    <span class="fs-2 text-primary"><i class="bi bi-controller"></i></span>
-                    <h2 class="h5 text-dark mt-3">Kelola Unit PS</h2>
-                    <span class="text-muted">Buka halaman pengelolaan unit.</span>
-                </a>
-            </div>
+        <div class="col-sm-6 col-xl-4">
+            <a href="pengeluaran.php<?= $branchId ? admin_branch_query($branchId) : '' ?>" class="card card-body h-100 text-decoration-none shadow-sm">
+                <span class="fs-2 text-primary"><i class="bi bi-wallet2"></i></span>
+                <h2 class="h5 text-dark mt-3">Pengeluaran</h2>
+                <span class="text-muted">Catat biaya operasional cabang.</span>
+            </a>
         </div>
-    </main>
-</body>
-
-</html>
+    <?php endif; ?>
+    <?php if (($user['role'] ?? '') === 'owner'): ?>
+        <div class="col-sm-6 col-xl-4">
+            <a href="laporan.php<?= $branchId ? admin_branch_query($branchId) : '' ?>" class="card card-body h-100 text-decoration-none shadow-sm">
+                <span class="fs-2 text-primary"><i class="bi bi-graph-up"></i></span>
+                <h2 class="h5 text-dark mt-3">Laporan Keuangan</h2>
+                <span class="text-muted">Lihat pendapatan, pengeluaran, dan saldo bersih.</span>
+            </a>
+        </div>
+    <?php endif; ?>
+</div>
+<?php admin_page_footer(); ?>

@@ -80,7 +80,7 @@ $noWa = $oldInput['no_wa'] ?? '';
             </div>
             <div class="mb-3">
                 <label for="no_wa" class="form-label fw-semibold">Nomor WhatsApp</label>
-                <input type="tel" class="form-control" id="no_wa" name="no_wa" maxlength="20" inputmode="tel" placeholder="081234567890" value="<?= htmlspecialchars($noWa, ENT_QUOTES, 'UTF-8') ?>" autocomplete="tel" required />
+                <input type="tel" class="form-control" id="no_wa" name="no_wa" maxlength="20" inputmode="tel" placeholder="" value="<?= htmlspecialchars($noWa, ENT_QUOTES, 'UTF-8') ?>" autocomplete="tel" required />
             </div>
             <div class="mb-3">
                 <label for="password" class="form-label fw-semibold">Password</label>

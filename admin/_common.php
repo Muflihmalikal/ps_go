@@ -81,10 +81,13 @@ function admin_page_header($title, $active, $branch, $branches, $branchId)
 {
     $user = current_user();
     $pageClass = match ($active) {
-        'units'     => 'page-unit-ps',
-        'rentals'   => 'page-penyewaan',
-        'dashboard' => 'page-dashboard',
-        default     => '',
+        'units'      => 'page-unit-ps',
+        'rentals'    => 'page-penyewaan',
+        'dashboard'  => 'page-dashboard',
+        'customers'  => 'page-pelanggan',
+        'expenses'   => 'page-pengeluaran',
+        'reports'    => 'page-laporan',
+        default      => '',
     };
     $branchQuery = $branchId ? admin_branch_query($branchId) : '';
 ?>
@@ -114,6 +117,13 @@ function admin_page_header($title, $active, $branch, $branches, $branchId)
                 <li><a href="index.php<?= $branchQuery ?>" class="nav-link text-white <?= $active === 'dashboard' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-speedometer2 me-3"></i> Beranda</a></li>
                 <li><a href="penyewaan.php<?= $branchQuery ?>" class="nav-link text-white <?= $active === 'rentals' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-card-list me-3"></i> Penyewaan</a></li>
                 <li><a href="unit-ps.php<?= $branchQuery ?>" class="nav-link text-white <?= $active === 'units' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-box-seam me-3"></i> Unit PS</a></li>
+                <?php if (in_array(($user['role'] ?? ''), ['owner', 'admin'], true)): ?>
+                    <li><a href="pelanggan.php<?= $branchQuery ?>" class="nav-link text-white <?= $active === 'customers' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-people me-3"></i> Pelanggan</a></li>
+                    <li><a href="pengeluaran.php<?= $branchQuery ?>" class="nav-link text-white <?= $active === 'expenses' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-wallet2 me-3"></i> Pengeluaran</a></li>
+                <?php endif; ?>
+                <?php if (($user['role'] ?? '') === 'owner'): ?>
+                    <li><a href="laporan.php<?= $branchQuery ?>" class="nav-link text-white <?= $active === 'reports' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-graph-up me-3"></i> Laporan Keuangan</a></li>
+                <?php endif; ?>
                 <li class="mt-4"><a href="../logout.php" class="nav-link text-danger bg-white bg-opacity-10 border border-danger"><i class="bi bi-box-arrow-left me-3"></i> Keluar</a></li>
             </ul>
         </aside>
