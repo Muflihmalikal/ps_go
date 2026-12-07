@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/_common.php';
+require_role(['owner', 'admin']);
 
 $user = current_user();
 [$branches, $branchId, $branch, $branchError] = admin_branch_context($pdo, $user);

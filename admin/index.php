@@ -19,6 +19,7 @@ admin_page_header('Dashboard ' . ucfirst($user['role']), 'dashboard', $branch, $
             <span class="text-muted">Pantau transaksi, pembayaran, dan status penyewaan.</span>
         </a>
     </div>
+    <?php if (in_array(($user['role'] ?? ''), ['owner', 'admin'], true)): ?>
     <div class="col-sm-6 col-xl-4">
         <a href="unit-ps.php<?= $branchId ? admin_branch_query($branchId) : '' ?>" class="card card-body h-100 text-decoration-none shadow-sm">
             <span class="fs-2 text-primary"><i class="bi bi-controller"></i></span>
@@ -26,6 +27,7 @@ admin_page_header('Dashboard ' . ucfirst($user['role']), 'dashboard', $branch, $
             <span class="text-muted">Kelola unit, ketersediaan, dan paket sewa.</span>
         </a>
     </div>
+    <?php endif; ?>
     <?php if (in_array(($user['role'] ?? ''), ['admin', 'owner'], true)): ?>
         <div class="col-sm-6 col-xl-4">
             <a href="pelanggan.php<?= $branchId ? admin_branch_query($branchId) : '' ?>" class="card card-body h-100 text-decoration-none shadow-sm">
@@ -39,6 +41,13 @@ admin_page_header('Dashboard ' . ucfirst($user['role']), 'dashboard', $branch, $
                 <span class="fs-2 text-primary"><i class="bi bi-wallet2"></i></span>
                 <h2 class="h5 text-dark mt-3">Pengeluaran</h2>
                 <span class="text-muted">Catat biaya operasional cabang.</span>
+            </a>
+        </div>
+        <div class="col-sm-6 col-xl-4">
+            <a href="pengguna.php<?= $branchId ? admin_branch_query($branchId) : '' ?>" class="card card-body h-100 text-decoration-none shadow-sm">
+                <span class="fs-2 text-primary"><i class="bi bi-person-badge"></i></span>
+                <h2 class="h5 text-dark mt-3">Pengguna Staf</h2>
+                <span class="text-muted">Kelola akun Admin dan Operator sesuai hak akses cabang.</span>
             </a>
         </div>
     <?php endif; ?>

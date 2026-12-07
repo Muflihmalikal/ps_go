@@ -27,18 +27,27 @@ function menuAktif($file, $halaman)
     </li>
 
     <?php if ($currentUser): ?>
-      <li class="nav-item">
-        <a href="<?= $base ?>pelanggan/Pesanan.php"
-          class="nav-link text-white d-flex align-items-center <?= menuAktif('Pesanan.php', $halaman) ?>">
-          <i class="bi bi-receipt me-3"></i> Pesanan Saya
-        </a>
-      </li>
-      <li class="nav-item">
-        <a href="<?= $base ?>pelanggan/profil.php"
-          class="nav-link text-white d-flex align-items-center <?= menuAktif('profil.php', $halaman) ?>">
-          <i class="bi bi-person-fill me-3"></i> Profil
-        </a>
-      </li>
+      <?php if (($currentUser['role'] ?? '') === 'pelanggan'): ?>
+        <li class="nav-item">
+          <a href="<?= $base ?>pelanggan/Pesanan.php"
+            class="nav-link text-white d-flex align-items-center <?= menuAktif('Pesanan.php', $halaman) ?>">
+            <i class="bi bi-receipt me-3"></i> Pesanan Saya
+          </a>
+        </li>
+        <li class="nav-item">
+          <a href="<?= $base ?>pelanggan/profil.php"
+            class="nav-link text-white d-flex align-items-center <?= menuAktif('profil.php', $halaman) ?>">
+            <i class="bi bi-person-fill me-3"></i> Profil
+          </a>
+        </li>
+      <?php else: ?>
+        <li class="nav-item">
+          <a href="<?= $base ?>admin/index.php"
+            class="nav-link text-white d-flex align-items-center">
+            <i class="bi bi-speedometer2 me-3"></i> Panel Pengelola
+          </a>
+        </li>
+      <?php endif; ?>
             <li class="nav-item">
         <form method="POST" action="<?= $base ?>logout.php" class="m-0">
           <?= csrf_field() ?>

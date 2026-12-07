@@ -22,8 +22,10 @@
 | **Auth & Security** | Registrasi pelanggan, login multi-role (Admin/Pelanggan), logout, proteksi session, dan CSRF protection. |
 | **Katalog & Unit** | Display status unit real-time (tersedia/disewa), filter jenis konsol (PS3, PS4, Playbox), dan toggle tarif (Weekday/Weekend). |
 | **Transaksi & Rental** | Booking unit, pemilihan durasi sewa (12/24 jam), kalkulasi harga otomatis, dan riwayat pesanan pelanggan. |
-| **Panel Admin** | Manajemen unit dan penyewaan, verifikasi akun pelanggan, statistik frekuensi/nilai transaksi, serta pencatatan pengeluaran cabang. |
-| **Panel Owner** | Akses menu admin/operator, statistik pelanggan, pencatatan pengeluaran, dan laporan pendapatan serta pengeluaran per cabang/periode. |
+| **Role Owner** | Mengelola seluruh cabang, pengguna staf, unit, penyewaan, pelanggan, pengeluaran, dan laporan keuangan. |
+| **Role Admin** | Menejemen unit dan penyewaan, pengeluaran, pelanggan, serta Operator pada cabang yang ditugaskan. |
+| **Role Operator** | Mengelola proses penyewaan pada cabang yang ditugaskan. |
+| **Role Pelanggan** | Melihat katalog, membuat booking/pembayaran, memantau pesanan, dan mengelola profil. |
 
 ---
 
