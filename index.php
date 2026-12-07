@@ -4,6 +4,7 @@ require_once __DIR__ . '/includes/auth.php';
 $pageTitle = "PS Rental - Beranda Pelanggan";
 include __DIR__ . '/includes/header.php';
 
+// $cabangDipilih / $daftarCabang disiapkan includes/header.php. Katalog hanya ditampilkan untuk cabang yang dipilih.
 $cari = is_string($_GET['q'] ?? null) ? trim(mb_substr($_GET['q'], 0, 60)) : '';
 $kondisiCari = '';
 $parameter = [];
@@ -13,7 +14,10 @@ if ($cari !== '') {
     $parameter = ['q1' => $pola, 'q2' => $pola];
 }
 
-$stmt = $pdo->prepare("
+$katalog = [];
+if ($cabangDipilih) {
+    $parameter['cabang'] = (int) $cabangDipilih['id_cabang'];
+    $stmt = $pdo->prepare("
     SELECT p.id_paket, p.nama_paket, p.kategori, p.deskripsi, p.gambar,
            p.harga_wk_12h, p.harga_wk_24h, p.harga_wn_12h, p.harga_wn_24h,
            p.label_badge, p.tag_highlight,
@@ -21,11 +25,12 @@ $stmt = $pdo->prepare("
       FROM paket_sewa p
       JOIN cabang c       ON c.id_cabang = p.id_cabang
       JOIN v_stok_paket s ON s.id_paket  = p.id_paket
-     WHERE p.override_status = 'auto' AND p.is_active AND c.is_active" . $kondisiCari . "
+     WHERE p.override_status = 'auto' AND p.is_active AND c.is_active AND p.id_cabang = :cabang" . $kondisiCari . "
      ORDER BY p.id_paket
 ");
-$stmt->execute($parameter);
-$katalog = $stmt->fetchAll();
+    $stmt->execute($parameter);
+    $katalog = $stmt->fetchAll();
+}
 
 $namaKategori = [
   'ps3'   => 'PlayStation 3',
@@ -45,6 +50,41 @@ $jumlahKategori = array_count_values(array_column($katalog, 'kategori'));
 ?>
 
 <div class="app-card">
+<?php if (!$cabangDipilih): ?>
+  <div class="cabang-kosong">
+    <i class="bi bi-geo-alt-fill" aria-hidden="true"></i>
+    <h5 class="fw-bold text-dark">Pilih cabang untuk melihat unit</h5>
+    <p class="mb-3"><?= $daftarCabang ? 'Ketersediaan unit dan paket berbeda di setiap cabang.' : 'Belum ada cabang yang aktif saat ini.' ?></p>
+    <?php if ($daftarCabang): ?>
+      <button type="button" class="btn btn-primary rounded-pill px-4 fw-semibold" data-bs-toggle="modal" data-bs-target="#modalCabang">
+        <i class="bi bi-geo-alt me-1"></i> Pilih Cabang
+      </button>
+    <?php endif; ?>
+  </div>
+<?php else: ?>
+  <?php
+  $statusCabang = cabang_status($cabangDipilih);
+  $urlPeta = cabang_maps_url($cabangDipilih);
+  ?>
+  <div class="cabang-ringkas" id="ringkasCabang">
+    <span class="cabang-nama"><i class="bi bi-shop text-primary me-1"></i> <?= e($cabangDipilih['nama_cabang']) ?></span>
+    <span class="badge rounded-pill <?= $statusCabang['buka'] ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-danger-subtle text-danger border border-danger-subtle' ?>">
+      <?= $statusCabang['buka'] ? 'Buka sekarang' : 'Tutup sekarang' ?>
+    </span>
+    <span class="cabang-butir"><i class="bi bi-clock text-primary"></i> <?= e($statusCabang['jam']) ?></span>
+    <?php if (!empty($cabangDipilih['alamat'])): ?>
+      <span class="cabang-butir"><i class="bi bi-geo-alt text-danger"></i> <?= e($cabangDipilih['alamat']) ?></span>
+    <?php endif; ?>
+    <?php if ($urlPeta !== ''): ?>
+      <a class="cabang-butir text-decoration-none" href="<?= e($urlPeta) ?>" target="_blank" rel="noopener"><i class="bi bi-map text-primary"></i> Lihat peta</a>
+    <?php endif; ?>
+    <?php if (count($daftarCabang) > 1): ?>
+      <button type="button" class="btn btn-outline-primary btn-sm rounded-pill ms-auto-lg" data-bs-toggle="modal" data-bs-target="#modalCabang">
+        <i class="bi bi-arrow-left-right me-1"></i> Ganti cabang
+      </button>
+    <?php endif; ?>
+  </div>
+
   <div class="katalog-header mb-4">
     <div>
       <small class="text-muted fw-bold d-block mb-1"><i class="bi bi-grid-fill me-1"></i> KATALOG KONSOL & PAKET</small>
@@ -88,7 +128,7 @@ $jumlahKategori = array_count_values(array_column($katalog, 'kategori'));
   <?php if (!$katalog): ?>
     <div class="alert alert-light border text-center text-muted mb-0">
      <i class="bi bi-box-seam me-1"></i>
-<?= e($cari !== '' ? 'Tidak ada paket yang cocok dengan pencarian "' . $cari . '".' : 'Belum ada paket yang tersedia saat ini.') ?>
+<?= e($cari !== '' ? 'Tidak ada paket yang cocok dengan pencarian "' . $cari . '" di ' . $cabangDipilih['nama_cabang'] . '.' : 'Belum ada paket yang tersedia di ' . $cabangDipilih['nama_cabang'] . ' saat ini.') ?>
     </div>
   <?php endif; ?>
 
@@ -158,6 +198,7 @@ $jumlahKategori = array_count_values(array_column($katalog, 'kategori'));
       </div>
     <?php endforeach; ?>
   </div>
+<?php endif; ?>
 </div>
 
 <?php include __DIR__ . '/includes/footer.php'; ?>

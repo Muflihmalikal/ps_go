@@ -1,3 +1,4 @@
+
 (function () {
     'use strict';
 
@@ -410,7 +411,20 @@
         muat();
     }
 
-    /* ---------- 4. Pembersihan sekali jalan ----------
+    /* ---------- 4. Pilih cabang ----------
+       Modal #modalCabang (includes/header.php) terbuka otomatis di beranda selama pelanggan belum memilih cabang
+       (data-wajib="1"; tidak bisa ditutup). Tombol cabang di topbar membukanya lewat atribut data-bs-toggle. */
+    function initPilihCabang() {
+        const modal = $('modalCabang');
+        if (!modal || modal.dataset.wajib !== '1') return;
+        const tampilkan = () => {
+            if (window.bootstrap) window.bootstrap.Modal.getOrCreateInstance(modal).show();
+        };
+        if (window.bootstrap) tampilkan();
+        else window.addEventListener('load', tampilkan);          // bundel Bootstrap dimuat setelah skrip ini
+    }
+
+    /* ---------- 5. Pembersihan sekali jalan ----------
        Versi lama menyimpan data simulasi (katalog, draf pesanan) di penyimpanan browser dengan awalan "psr_".
        Datanya tidak dipakai lagi; hapus agar tidak tertinggal di perangkat pengguna. */
     function bersihkanSisaSimulasi() {
@@ -429,7 +443,7 @@
     function jalankan() {
         // Tiap modul punya guard sendiri (hanya jalan bila elemen halamannya ada),
         // dan error di satu modul tidak menghentikan modul lain.
-        [initSidebar, initBeranda, initNotifikasi, bersihkanSisaSimulasi].forEach((fn) => {
+        [initSidebar, initBeranda, initNotifikasi, initPilihCabang, bersihkanSisaSimulasi].forEach((fn) => {
             try {
                 fn();
             } catch (err) {

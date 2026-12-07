@@ -1,0 +1,24 @@
+/* Pilihan cabang: tombol di topbar, modal pilih cabang, dan info cabang di beranda. Dimuat dari includes/header.php. */
+.cabang-btn { display: inline-flex; align-items: center; gap: .4rem; max-width: 230px; white-space: nowrap; }
+.cabang-btn-nama { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 575.98px) { .cabang-btn { max-width: 130px; } }
+
+.cabang-kartu {
+    position: relative; display: flex; flex-direction: column; padding: 1rem; border: 2px solid #e9ecef;
+    border-radius: 1rem; background: #fff; transition: border-color .15s, box-shadow .15s;
+}
+.cabang-kartu:hover { border-color: #b6d4fe; box-shadow: 0 .5rem 1.25rem rgba(13, 110, 253, .08); }
+.cabang-kartu.terpilih { border-color: #0d6efd; background: #f4f8ff; }
+.cabang-tanda { position: absolute; top: -.7rem; left: 1rem; padding: .1rem .6rem; border-radius: 1rem; background: #0d6efd; color: #fff; font-size: .7rem; font-weight: 700; }
+.cabang-info li { display: flex; gap: .6rem; align-items: flex-start; margin-bottom: .45rem; color: #495057; }
+.cabang-info li > i { flex-shrink: 0; margin-top: .15rem; }
+.cabang-info a { color: inherit; text-decoration: none; }
+.cabang-info a:hover { text-decoration: underline; }
+
+/* Ringkasan cabang di atas katalog beranda */
+.cabang-ringkas { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.25rem; padding: .85rem 1rem; margin-bottom: 1.25rem; border: 1px solid #dbe7ff; border-radius: 1rem; background: #f4f8ff; font-size: .85rem; }
+.cabang-ringkas .cabang-nama { font-weight: 700; color: #212529; }
+.cabang-ringkas .cabang-butir { display: inline-flex; align-items: center; gap: .4rem; color: #495057; }
+.cabang-ringkas .ms-auto-lg { margin-left: auto; }
+.cabang-kosong { padding: 3rem 1rem; text-align: center; color: #6c757d; }
+.cabang-kosong > i { display: block; margin-bottom: .75rem; font-size: 2.6rem; color: #0d6efd; opacity: .6; }

@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../config/koneksi.php';
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/cabang.php';
 
 // Awalan URL relatif menuju root proyek: "" di root, "../" di pelanggan/, dst.
 // Kedua path dinormalkan ke "/" dulu (di Windows path memakai "\").
@@ -13,35 +14,15 @@ $currentPage = basename($_SERVER['SCRIPT_FILENAME']);
 $hiddenHeaderPages = ['form_sewa.php', 'pembayaran.php'];
 $userLogin = current_user();
 
-/** Jam operasional toko dari tabel cabang (kolom kosong = buka 24 jam). Null bila tidak ada data. */
-if (!function_exists('header_status_buka')) {
-    function header_status_buka(PDO $pdo): ?array
-    {
-        try {
-            $baris = $pdo->query('SELECT jam_buka, jam_tutup FROM cabang WHERE is_active ORDER BY id_cabang LIMIT 1')->fetch();
-        } catch (Throwable $e) {
-            error_log('header_status_buka gagal: ' . $e->getMessage());
-            return null;
-        }
-        if (!$baris) {
-            return null;
-        }
-        if ($baris['jam_buka'] === null || $baris['jam_tutup'] === null) {
-            return ['buka' => true, 'teks' => 'Buka 24 Jam'];
-        }
-
-        $ke_menit = static fn(string $hms): int => (int) substr($hms, 0, 2) * 60 + (int) substr($hms, 3, 2);
-        $sekarang = new DateTimeImmutable('now');          // zona waktu bawaan sudah diatur koneksi.php
-        $menitIni = (int) $sekarang->format('G') * 60 + (int) $sekarang->format('i');
-        $b = $ke_menit($baris['jam_buka']);
-        $t = $ke_menit($baris['jam_tutup']);
-        $buka = $b === $t || ($b < $t ? ($menitIni >= $b && $menitIni < $t) : ($menitIni >= $b || $menitIni < $t));
-        $rentang = substr($baris['jam_buka'], 0, 5) . ' - ' . substr($baris['jam_tutup'], 0, 5) . ' WIB';
-
-        return ['buka' => $buka, 'teks' => ($buka ? 'Buka · ' : 'Tutup · buka ') . $rentang];
-    }
-}
-$statusBuka = in_array($currentPage, $hiddenHeaderPages, true) ? null : header_status_buka($pdo);
+// Cabang: daftar cabang aktif + cabang yang dipilih pelanggan (sesi/cookie; satu-satunya cabang aktif dipilih otomatis).
+$daftarCabang  = cabang_daftar($pdo);
+$cabangDipilih = cabang_pilihan($daftarCabang);
+$tampilCabang  = !in_array($currentPage, $hiddenHeaderPages, true);
+// Beranda (katalog unit) baru terbuka setelah pelanggan memilih cabang. Halaman lain tidak dipaksa.
+$modalWajib    = $currentPage === 'index.php' && $cabangDipilih === null && count($daftarCabang) > 1;
+$kembaliCabang = ltrim(($__rel === '' ? '' : $__rel . '/') . $currentPage, '/');   // halaman tujuan setelah memilih (divalidasi lagi di pilih_cabang.php)
+// Badge jam buka mengikuti cabang yang dipilih.
+$statusBuka = ($tampilCabang && $cabangDipilih) ? cabang_status($cabangDipilih) : null;
 
 // Lonceng notifikasi hanya untuk pelanggan yang sudah masuk (data dari pelanggan/notifikasi.php, logika di assets/js/app.js).
 $tampilNotif = $userLogin && ($userLogin['role'] ?? '') === 'pelanggan' && !in_array($currentPage, $hiddenHeaderPages, true);
@@ -71,6 +52,9 @@ if ($userLogin) {
     <?php if ($tampilNotif): ?>
         <link rel="stylesheet" href="<?= e($base) ?>assets/css/notifikasi.css" />
     <?php endif; ?>
+    <?php if ($tampilCabang): ?>
+        <link rel="stylesheet" href="<?= e($base) ?>assets/css/cabang.css" />
+    <?php endif; ?>
 </head>
 
 <body class="bg-light page-beranda">
@@ -92,6 +76,15 @@ if ($userLogin) {
                         value="<?= e($currentPage === 'index.php' && is_string($_GET['q'] ?? null) ? $_GET['q'] : '') ?>">
                 </form>
                 <div class="d-flex align-items-center gap-3">
+                    <?php if ($daftarCabang): ?>
+                        <button type="button" class="btn btn-outline-primary btn-sm rounded-pill cabang-btn" id="btnCabang"
+                            data-bs-toggle="modal" data-bs-target="#modalCabang" aria-haspopup="dialog"
+                            aria-label="<?= e(count($daftarCabang) === 1 ? 'Info cabang: ' . $daftarCabang[0]['nama_cabang'] : ($cabangDipilih ? 'Cabang saat ini: ' . $cabangDipilih['nama_cabang'] . '. Ganti cabang' : 'Pilih cabang')) ?>">
+                            <i class="bi bi-geo-alt-fill" aria-hidden="true"></i>
+                            <span class="cabang-btn-nama"><?= e($cabangDipilih['nama_cabang'] ?? 'Pilih cabang') ?></span>
+                            <i class="bi bi-chevron-down small" aria-hidden="true"></i>
+                        </button>
+                    <?php endif; ?>
                     <?php if ($statusBuka): ?>
                         <span class="badge <?= $statusBuka['buka'] ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-danger-subtle text-danger border border-danger-subtle' ?> rounded-pill px-3 py-2 app-topbar-status d-none d-md-inline-block">
                             <i class="bi bi-circle-fill <?= $statusBuka['buka'] ? 'text-success' : 'text-danger' ?> me-1 app-topbar-dot"></i>
@@ -142,4 +135,74 @@ if ($userLogin) {
                     <?php endif; ?>
                 </div>
             </header>
+
+            <?php if ($daftarCabang): ?>
+                <!-- Pilih cabang: wajib di beranda sebelum pelanggan memilih; selain itu bisa ditutup. -->
+                <div class="modal fade" id="modalCabang" tabindex="-1" aria-labelledby="judulCabang" aria-hidden="true"
+                    data-wajib="<?= $modalWajib ? '1' : '0' ?>"
+                    <?= $modalWajib ? 'data-bs-backdrop="static" data-bs-keyboard="false"' : '' ?>>
+                    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+                        <div class="modal-content rounded-4 border-0 shadow-lg">
+                            <div class="modal-header border-0 pb-0 align-items-start">
+                                <div>
+                                    <h5 class="modal-title fw-bold" id="judulCabang"><i class="bi bi-geo-alt-fill text-primary me-2"></i><?= count($daftarCabang) > 1 ? 'Pilih Cabang' : 'Info Cabang' ?></h5>
+                                    <p class="text-muted small mb-0 mt-1">
+                                        <?= count($daftarCabang) === 1 ? 'Alamat, jam operasional, dan kontak cabang kami.' : ($modalWajib ? 'Pilih cabang dulu untuk melihat unit dan paket yang tersedia di sana.' : 'Unit, paket, dan ketersediaan mengikuti cabang yang Anda pilih.') ?>
+                                    </p>
+                                </div>
+                                <?php if (!$modalWajib): ?>
+                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                                <?php endif; ?>
+                            </div>
+                            <div class="modal-body">
+                                <div class="row g-3">
+                                    <?php foreach ($daftarCabang as $c):
+                                        $stCabang = cabang_status($c);
+                                        $dipilih  = $cabangDipilih !== null && (int) $cabangDipilih['id_cabang'] === (int) $c['id_cabang'];
+                                        $urlPeta  = cabang_maps_url($c);
+                                        $urlWa    = cabang_wa_url($c['no_wa']);
+                                    ?>
+                                        <div class="col-12 <?= count($daftarCabang) > 1 ? 'col-md-6' : '' ?>">
+                                            <form method="post" action="<?= e($base) ?>pilih_cabang.php" class="h-100">
+                                                <?= csrf_field() ?>
+                                                <input type="hidden" name="id_cabang" value="<?= (int) $c['id_cabang'] ?>">
+                                                <input type="hidden" name="kembali" value="<?= e($kembaliCabang) ?>">
+                                                <div class="cabang-kartu h-100 <?= $dipilih ? 'terpilih' : '' ?>">
+                                                    <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                                        <h6 class="fw-bold mb-0"><?= e($c['nama_cabang']) ?></h6>
+                                                        <span class="badge rounded-pill flex-shrink-0 <?= $stCabang['buka'] ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-danger-subtle text-danger border border-danger-subtle' ?>">
+                                                            <?= $stCabang['buka'] ? 'Buka sekarang' : 'Tutup sekarang' ?>
+                                                        </span>
+                                                    </div>
+                                                    <ul class="cabang-info list-unstyled small mb-3">
+                                                        <li><i class="bi bi-geo-alt-fill text-danger" aria-hidden="true"></i><span><?= e($c['alamat'] ?: 'Alamat belum diisi') ?></span></li>
+                                                        <li><i class="bi bi-clock-fill text-primary" aria-hidden="true"></i><span>Jam operasional: <strong><?= e($stCabang['jam']) ?></strong></span></li>
+                                                        <?php if ($urlWa !== ''): ?>
+                                                            <li><i class="bi bi-whatsapp text-success" aria-hidden="true"></i><span><a href="<?= e($urlWa) ?>" target="_blank" rel="noopener"><?= e($c['no_wa']) ?></a></span></li>
+                                                        <?php endif; ?>
+                                                        <?php if ($c['jumlah_paket'] !== null): ?>
+                                                            <li><i class="bi bi-controller text-primary" aria-hidden="true"></i><span><strong><?= (int) $c['paket_tersedia'] ?></strong> dari <?= (int) $c['jumlah_paket'] ?> paket tersedia saat ini</span></li>
+                                                        <?php endif; ?>
+                                                    </ul>
+                                                    <div class="d-flex gap-2 mt-auto">
+                                                        <button type="submit" class="btn btn-primary btn-sm rounded-pill flex-grow-1 fw-semibold">
+                                                            <?= $dipilih ? 'Lihat unit cabang ini' : 'Pilih cabang ini' ?>
+                                                        </button>
+                                                        <?php if ($urlPeta !== ''): ?>
+                                                            <a href="<?= e($urlPeta) ?>" target="_blank" rel="noopener" class="btn btn-outline-secondary btn-sm rounded-pill" aria-label="Lihat peta <?= e($c['nama_cabang']) ?>">
+                                                                <i class="bi bi-map"></i> Peta
+                                                            </a>
+                                                        <?php endif; ?>
+                                                    </div>
+                                                    <?php if ($dipilih): ?><span class="cabang-tanda"><i class="bi bi-check-circle-fill"></i> Dipilih</span><?php endif; ?>
+                                                </div>
+                                            </form>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            <?php endif; ?>
         <?php endif; ?>
