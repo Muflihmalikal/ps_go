@@ -194,62 +194,24 @@ admin_page_header('Pengguna', 'users', $branch, $branches, $branchId);
     <div class="alert alert-warning rounded-4"><?= admin_escape($branchError) ?></div>
 <?php endif; ?>
 <div class="row g-4">
-    <div class="col-lg-4">
+    <div class="col-12">
         <section class="card border-0 shadow-sm rounded-4">
             <div class="card-body p-4">
-                <h2 class="h5 fw-bold">Tambah pengguna staf</h2>
-                <p class="text-muted">Buat akun Admin atau Operator beserta cabangnya.</p>
-                <form method="post">
-                    <?= csrf_field() ?>
-                    <input type="hidden" name="action" value="create">
-                    <?php if ($branchId): ?><input type="hidden" name="branch_id" value="<?= $branchId ?>"><?php endif; ?>
-                    <div class="mb-3">
-                        <label class="form-label" for="nama">Nama</label>
-                        <input class="form-control" id="nama" name="nama" maxlength="100" required>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                    <div>
+                        <h2 class="h5 fw-bold mb-1">Daftar pengguna staf</h2>
+                        <p class="text-muted mb-0">Kelola akun Admin dan Operator cabang.</p>
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label" for="email">Email</label>
-                        <input class="form-control" id="email" name="email" type="email" maxlength="100" required>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label" for="no_wa">WhatsApp</label>
-                        <input class="form-control" id="no_wa" name="no_wa" maxlength="20" placeholder="08xxxxxxxxxx" required>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label" for="password">Password</label>
-                        <input class="form-control" id="password" name="password" type="password" minlength="8" maxlength="72" required>
-                    </div>
-                    <?php if ($role === 'owner'): ?>
-                        <div class="mb-3">
-                            <label class="form-label" for="role">Role</label>
-                            <select class="form-select" id="role" name="role">
-                                <option value="admin">Admin</option>
-                                <option value="operator">Operator</option>
-                                <option value="owner">Owner</option>
-                            </select>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label" for="id_cabang">Cabang</label>
-                            <select class="form-select" id="id_cabang" name="id_cabang">
-                                <option value="0">Semua cabang (khusus Owner)</option>
-                                <?php foreach ($branches as $option): ?>
-                                    <option value="<?= (int) $option['id_cabang'] ?>" <?= (int) $option['id_cabang'] === $branchId ? 'selected' : '' ?>><?= admin_escape($option['nama_cabang']) ?></option>
-                                <?php endforeach; ?>
-                            </select>
-                        </div>
-                    <?php else: ?>
-                        <input type="hidden" name="role" value="operator">
-                        <div class="alert alert-light border mb-3">Role Operator · <?= admin_escape($branch['nama_cabang'] ?? '-') ?></div>
-                    <?php endif; ?>
-                    <button class="btn btn-primary" type="submit"><i class="bi bi-person-plus me-1"></i> Tambah pengguna</button>
-                </form>
+                    <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#modalPengguna">
+                        <i class="bi bi-person-plus me-1"></i> Tambah pengguna
+                    </button>
+                </div>
             </div>
         </section>
     </div>
-    <div class="col-lg-8">
+    <div class="col-12">
         <section class="card border-0 shadow-sm rounded-4">
             <div class="card-body p-4">
-                <h2 class="h5 fw-bold mb-3">Daftar pengguna staf</h2>
                 <?php if (!$staff): ?>
                     <p class="text-muted mb-0">Belum ada pengguna staf.</p>
                 <?php else: ?>
@@ -302,6 +264,68 @@ admin_page_header('Pengguna', 'users', $branch, $branches, $branchId);
                 <?php endif; ?>
             </div>
         </section>
+    </div>
+</div>
+<div class="modal fade" id="modalPengguna" tabindex="-1" aria-labelledby="judulModalPengguna" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 rounded-4 shadow">
+            <form method="post">
+                <div class="modal-header">
+                    <div>
+                        <h2 class="modal-title h5 fw-bold" id="judulModalPengguna">Tambah pengguna staf</h2>
+                        <p class="text-muted small mb-0">Buat akun Admin atau Operator beserta cabangnya.</p>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="create">
+                    <?php if ($branchId): ?><input type="hidden" name="branch_id" value="<?= $branchId ?>"><?php endif; ?>
+                    <div class="mb-3">
+                        <label class="form-label" for="nama">Nama</label>
+                        <input class="form-control" id="nama" name="nama" maxlength="100" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="email">Email</label>
+                        <input class="form-control" id="email" name="email" type="email" maxlength="100" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="no_wa">WhatsApp</label>
+                        <input class="form-control" id="no_wa" name="no_wa" maxlength="20" placeholder="08xxxxxxxxxx" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="password">Password</label>
+                        <input class="form-control" id="password" name="password" type="password" minlength="8" maxlength="72" required>
+                    </div>
+                    <?php if ($role === 'owner'): ?>
+                        <div class="mb-3">
+                            <label class="form-label" for="role">Role</label>
+                            <select class="form-select" id="role" name="role">
+                                <option value="admin">Admin</option>
+                                <option value="operator">Operator</option>
+                                <option value="owner">Owner</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="form-label" for="id_cabang">Cabang</label>
+                            <select class="form-select" id="id_cabang" name="id_cabang">
+                                <option value="0">Semua cabang (khusus Owner)</option>
+                                <?php foreach ($branches as $option): ?>
+                                    <option value="<?= (int) $option['id_cabang'] ?>" <?= (int) $option['id_cabang'] === $branchId ? 'selected' : '' ?>><?= admin_escape($option['nama_cabang']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                    <?php else: ?>
+                        <input type="hidden" name="role" value="operator">
+                        <div class="alert alert-light border mb-0">Role Operator · <?= admin_escape($branch['nama_cabang'] ?? '-') ?></div>
+                    <?php endif; ?>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                    <button class="btn btn-primary" type="submit"><i class="bi bi-person-plus me-1"></i> Tambah pengguna</button>
+                </div>
+            </form>
+        </div>
     </div>
 </div>
 <?php admin_page_footer(); ?>

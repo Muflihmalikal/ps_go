@@ -88,6 +88,7 @@ function admin_page_header($title, $active, $branch, $branches, $branchId)
         'expenses'   => 'page-pengeluaran',
         'reports'    => 'page-laporan',
         'users'      => 'page-pengguna',
+        'branches'   => 'page-cabang',
         default      => '',
     };
     $branchQuery = $branchId ? admin_branch_query($branchId) : '';
@@ -122,8 +123,16 @@ function admin_page_header($title, $active, $branch, $branches, $branchId)
                 <?php endif; ?>
                 <?php if (in_array(($user['role'] ?? ''), ['owner', 'admin'], true)): ?>
                     <li><a href="pelanggan.php<?= $branchQuery ?>" class="nav-link text-white <?= $active === 'customers' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-people me-3"></i> Pelanggan</a></li>
-                    <li><a href="pengeluaran.php<?= $branchQuery ?>" class="nav-link text-white <?= $active === 'expenses' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-wallet2 me-3"></i> Pengeluaran</a></li>
-                    <li><a href="pengguna.php<?= $branchQuery ?>" class="nav-link text-white <?= $active === 'users' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-person-badge me-3"></i> Pengguna</a></li>
+                    <li class="mt-2">
+                        <span class="d-block px-3 py-2 small text-uppercase fw-semibold opacity-75">Manajemen Cabang</span>
+                        <ul class="nav nav-pills flex-column gap-1">
+                            <?php if (($user['role'] ?? '') === 'owner'): ?>
+                                <li><a href="cabang.php" class="nav-link text-white ps-4 <?= $active === 'branches' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-geo-alt me-3"></i> Cabang</a></li>
+                            <?php endif; ?>
+                            <li><a href="pengeluaran.php<?= $branchQuery ?>" class="nav-link text-white ps-4 <?= $active === 'expenses' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-wallet2 me-3"></i> Pengeluaran</a></li>
+                            <li><a href="pengguna.php<?= $branchQuery ?>" class="nav-link text-white ps-4 <?= $active === 'users' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-person-badge me-3"></i> Pengguna</a></li>
+                        </ul>
+                    </li>
                 <?php endif; ?>
                 <?php if (($user['role'] ?? '') === 'owner'): ?>
                     <li><a href="laporan.php<?= $branchQuery ?>" class="nav-link text-white <?= $active === 'reports' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-graph-up me-3"></i> Laporan Keuangan</a></li>

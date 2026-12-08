@@ -84,48 +84,24 @@ admin_page_header('Pengeluaran', 'expenses', $branch, $branches, $branchId);
     <div class="alert alert-warning rounded-4"><?= admin_escape($branchError) ?></div>
 <?php endif; ?>
 <div class="row g-4">
-    <div class="col-lg-5">
+    <div class="col-12">
         <section class="card border-0 shadow-sm rounded-4">
             <div class="card-body p-4">
-                <h2 class="h5 fw-bold">Catat pengeluaran</h2>
-                <p class="text-muted">Pengeluaran dicatat untuk cabang yang sedang dipilih.</p>
-                <?php if (!$branchId): ?>
-                    <div class="alert alert-warning mb-0">Tidak dapat mencatat pengeluaran tanpa cabang yang valid.</div>
-                <?php else: ?>
-                    <form method="post">
-                        <?= csrf_field() ?>
-                        <input type="hidden" name="branch_id" value="<?= $branchId ?>">
-                        <div class="mb-3">
-                            <label for="kategori" class="form-label">Kategori</label>
-                            <input class="form-control" id="kategori" name="kategori" maxlength="100" required placeholder="Contoh: Listrik">
-                        </div>
-                        <div class="mb-3">
-                            <label for="jumlah_biaya" class="form-label">Jumlah (Rp)</label>
-                            <input class="form-control" id="jumlah_biaya" name="jumlah_biaya" type="number" min="0.01" max="9999999999.99" step="0.01" required>
-                        </div>
-                        <div class="mb-3">
-                            <label for="tanggal" class="form-label">Tanggal</label>
-                            <input class="form-control" id="tanggal" name="tanggal" type="date" value="<?= admin_escape(date('Y-m-d')) ?>" required>
-                        </div>
-                        <div class="mb-3">
-                            <label for="keterangan" class="form-label">Keterangan (opsional)</label>
-                            <textarea class="form-control" id="keterangan" name="keterangan" rows="3" maxlength="2000"></textarea>
-                        </div>
-                        <button class="btn btn-primary" type="submit"><i class="bi bi-plus-circle me-1"></i> Simpan pengeluaran</button>
-                    </form>
-                <?php endif; ?>
-            </div>
-        </section>
-    </div>
-    <div class="col-lg-7">
-        <section class="card border-0 shadow-sm rounded-4">
-            <div class="card-body p-4">
-                <div class="d-flex flex-wrap justify-content-between gap-2 mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
                     <div>
                         <h2 class="h5 fw-bold mb-1">Pengeluaran bulan ini</h2>
                         <p class="text-muted mb-0">Total: <strong><?= admin_money($monthTotal) ?></strong></p>
                     </div>
+                    <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#modalPengeluaran">
+                        <i class="bi bi-plus-circle me-1"></i> Catat pengeluaran
+                    </button>
                 </div>
+            </div>
+        </section>
+    </div>
+    <div class="col-12">
+        <section class="card border-0 shadow-sm rounded-4">
+            <div class="card-body p-4">
                 <?php if (!$expenses): ?>
                     <p class="text-muted mb-0">Belum ada pengeluaran yang dicatat bulan ini.</p>
                 <?php else: ?>
@@ -147,6 +123,48 @@ admin_page_header('Pengeluaran', 'expenses', $branch, $branches, $branchId);
                 <?php endif; ?>
             </div>
         </section>
+    </div>
+</div>
+<div class="modal fade" id="modalPengeluaran" tabindex="-1" aria-labelledby="judulModalPengeluaran" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 rounded-4 shadow">
+            <form method="post">
+                <div class="modal-header">
+                    <h2 class="modal-title h5 fw-bold" id="judulModalPengeluaran">Catat pengeluaran</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+                    <?php if (!$branchId): ?>
+                        <div class="alert alert-warning mb-0">Tidak dapat mencatat pengeluaran tanpa cabang yang valid.</div>
+                    <?php else: ?>
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="branch_id" value="<?= $branchId ?>">
+                        <div class="mb-3">
+                            <label for="kategori" class="form-label">Kategori</label>
+                            <input class="form-control" id="kategori" name="kategori" maxlength="100" required placeholder="Contoh: Listrik">
+                        </div>
+                        <div class="mb-3">
+                            <label for="jumlah_biaya" class="form-label">Jumlah (Rp)</label>
+                            <input class="form-control" id="jumlah_biaya" name="jumlah_biaya" type="number" min="0.01" max="9999999999.99" step="0.01" required>
+                        </div>
+                        <div class="mb-3">
+                            <label for="tanggal" class="form-label">Tanggal</label>
+                            <input class="form-control" id="tanggal" name="tanggal" type="date" value="<?= admin_escape(date('Y-m-d')) ?>" required>
+                        </div>
+                        <div>
+                            <label for="keterangan" class="form-label">Keterangan (opsional)</label>
+                            <textarea class="form-control" id="keterangan" name="keterangan" rows="3" maxlength="2000"></textarea>
+                        </div>
+                    <?php endif; ?>
+                </div>
+                <?php if ($branchId): ?>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                        <button class="btn btn-primary" type="submit"><i class="bi bi-plus-circle me-1"></i> Simpan pengeluaran</button>
+                    </div>
+                <?php endif; ?>
+            </form>
+        </div>
     </div>
 </div>
 <?php admin_page_footer(); ?>
