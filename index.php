@@ -4,7 +4,6 @@ require_once __DIR__ . '/includes/auth.php';
 $pageTitle = "PS Rental - Beranda Pelanggan";
 include __DIR__ . '/includes/header.php';
 
-// $cabangDipilih / $daftarCabang disiapkan includes/header.php. Katalog hanya ditampilkan untuk cabang yang dipilih.
 $cari = is_string($_GET['q'] ?? null) ? trim(mb_substr($_GET['q'], 0, 60)) : '';
 $kondisiCari = '';
 $parameter = [];

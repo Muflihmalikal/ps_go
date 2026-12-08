@@ -76,38 +76,53 @@ if ($branchId) {
     $transactions = $transactionQuery->fetchAll();
 }
 
+$totalPending = count($pending);
+
 admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
 ?>
 <?php if ($branchError): ?>
     <div class="alert alert-warning rounded-4"><?= admin_escape($branchError) ?></div>
 <?php endif; ?>
+
+
 <section class="card border-0 shadow-sm rounded-4 mb-4">
-    <div class="card-body p-4">
-        <div class="d-flex justify-content-between align-items-start gap-3 mb-3">
+    <div class="card-body p-3 p-md-4">
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
             <div>
-                <h2 class="h5 fw-bold mb-1">Menunggu verifikasi</h2>
-                <p class="text-muted mb-0">Akun pelanggan yang belum diverifikasi: <?= count($pending) ?>.</p>
+                <h5 class="fw-bold text-dark m-0">Menunggu Verifikasi</h5>
+                <small class="text-muted">Akun pelanggan baru yang perlu diverifikasi sebelum menyewa</small>
             </div>
+            <span class="badge <?= $totalPending > 0 ? 'bg-warning-subtle text-warning-emphasis' : 'bg-secondary-subtle text-secondary-emphasis' ?> rounded-pill px-3 py-2">
+                <?= $totalPending ?> Akun Menunggu
+            </span>
         </div>
         <?php if (!$pending): ?>
             <p class="text-muted mb-0">Tidak ada akun yang menunggu verifikasi.</p>
         <?php else: ?>
             <div class="table-responsive">
-                <table class="table align-middle mb-0">
-                    <thead><tr><th>Nama</th><th>Email</th><th>No. WhatsApp</th><th>Daftar</th><th></th></tr></thead>
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light text-muted">
+                        <tr>
+                            <th>Nama</th>
+                            <th>Email</th>
+                            <th>No. WhatsApp</th>
+                            <th>Tanggal Daftar</th>
+                            <th class="text-end">Aksi</th>
+                        </tr>
+                    </thead>
                     <tbody>
                         <?php foreach ($pending as $customer): ?>
                             <tr>
-                                <td><?= admin_escape($customer['nama']) ?></td>
+                                <td class="fw-bold text-dark"><?= admin_escape($customer['nama']) ?></td>
                                 <td><?= admin_escape($customer['email']) ?></td>
-                                <td><?= admin_escape($customer['no_wa']) ?></td>
-                                <td><?= admin_escape(admin_format_datetime($customer['created_at'])) ?></td>
-                                <td class="text-end">
+                                <td class="text-nowrap"><?= admin_escape($customer['no_wa']) ?></td>
+                                <td class="text-nowrap"><?= admin_escape(admin_format_datetime($customer['created_at'])) ?></td>
+                                <td class="text-end text-nowrap">
                                     <form method="post" class="d-inline">
                                         <?= csrf_field() ?>
                                         <?php if ($branchId): ?><input type="hidden" name="branch_id" value="<?= $branchId ?>"><?php endif; ?>
                                         <input type="hidden" name="id_user" value="<?= (int)$customer['id_user'] ?>">
-                                        <button class="btn btn-sm btn-success" type="submit">
+                                        <button class="btn btn-sm btn-success rounded-pill px-3 shadow-sm fw-semibold" type="submit">
                                             <i class="bi bi-check2-circle me-1"></i> Verifikasi
                                         </button>
                                     </form>
@@ -120,52 +135,127 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
         <?php endif; ?>
     </div>
 </section>
+
 <section class="card border-0 shadow-sm rounded-4 mb-4">
-    <div class="card-body p-4">
-        <h2 class="h5 fw-bold mb-1">Statistik pelanggan</h2>
-        <p class="text-muted">Jumlah transaksi dan total pembayaran lunas di cabang yang dipilih.</p>
+    <div class="card-body p-3 p-md-4">
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+            <div>
+                <h5 class="fw-bold text-dark m-0">Statistik Pelanggan</h5>
+                <small class="text-muted">Jumlah transaksi dan total pembayaran lunas di cabang yang dipilih</small>
+            </div>
+            <?php if ($branchId && $customers): ?>
+                <div class="input-group input-group-sm w-auto" style="min-width: 240px;">
+                    <span class="input-group-text bg-white border-end-0"><i class="bi bi-search"></i></span>
+                    <input type="search" class="form-control border-start-0" id="cariPelanggan" placeholder="Cari nama, email, WA...">
+                </div>
+            <?php endif; ?>
+        </div>
         <?php if (!$branchId): ?>
-            <div class="alert alert-warning mb-0"><?= admin_escape($branchError ?: 'Pilih cabang untuk melihat statistik.') ?></div>
+            <div class="alert alert-warning rounded-4 mb-0"><?= admin_escape($branchError ?: 'Pilih cabang untuk melihat statistik.') ?></div>
         <?php elseif (!$customers): ?>
             <p class="text-muted mb-0">Belum ada data pelanggan.</p>
         <?php else: ?>
             <div class="table-responsive">
-                <table class="table align-middle">
-                    <thead><tr><th>Pelanggan</th><th>Total transaksi</th><th>Transaksi lunas</th><th>Total dibelanjakan</th><th>Transaksi terakhir</th></tr></thead>
+                <table class="table table-hover align-middle mb-0" id="tabelPelanggan">
+                    <thead class="table-light text-muted">
+                        <tr>
+                            <th>Pelanggan</th>
+                            <th class="text-center">Total Transaksi</th>
+                            <th class="text-center">Transaksi Lunas</th>
+                            <th class="text-end">Total Dibelanjakan</th>
+                            <th class="text-end">Transaksi Terakhir</th>
+                        </tr>
+                    </thead>
                     <tbody>
                         <?php foreach ($customers as $customer): ?>
-                            <tr>
-                                <td><strong><?= admin_escape($customer['nama']) ?></strong><br><small class="text-muted"><?= admin_escape($customer['email']) ?></small></td>
-                                <td><?= (int)$customer['jumlah_transaksi'] ?></td>
-                                <td><?= (int)$customer['transaksi_lunas'] ?></td>
-                                <td><?= admin_money($customer['total_pengeluaran']) ?></td>
-                                <td><?= admin_escape(admin_format_datetime($customer['transaksi_terakhir'])) ?></td>
+                            <tr class="cust-row" data-search="<?= admin_escape(strtolower($customer['nama'] . ' ' . $customer['email'] . ' ' . ($customer['no_wa'] ?? ''))) ?>">
+                                <td>
+                                    <div class="fw-bold text-dark"><?= admin_escape($customer['nama']) ?></div>
+                                    <small class="text-muted d-block"><?= admin_escape($customer['email']) ?></small>
+                                    <?php if (!empty($customer['no_wa'])): ?>
+                                        <small class="text-muted"><i class="bi bi-whatsapp text-success me-1"></i><?= admin_escape($customer['no_wa']) ?></small>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="text-center fw-semibold"><?= (int)$customer['jumlah_transaksi'] ?></td>
+                                <td class="text-center">
+                                    <span class="badge bg-success-subtle text-success-emphasis rounded-pill px-3 py-1">
+                                        <?= (int)$customer['transaksi_lunas'] ?> Lunas
+                                    </span>
+                                </td>
+                                <td class="text-end text-nowrap fw-bold text-primary"><?= admin_money($customer['total_pengeluaran']) ?></td>
+                                <td class="text-end text-nowrap text-muted"><?= admin_escape(admin_format_datetime($customer['transaksi_terakhir'])) ?></td>
                             </tr>
                         <?php endforeach; ?>
+                        <tr id="emptyCustRow" class="d-none">
+                            <td colspan="5" class="text-center text-muted py-4">Tidak ada pelanggan yang cocok dengan pencarian.</td>
+                        </tr>
                     </tbody>
                 </table>
             </div>
         <?php endif; ?>
     </div>
 </section>
+
 <section class="card border-0 shadow-sm rounded-4">
-    <div class="card-body p-4">
-        <h2 class="h5 fw-bold mb-3">Transaksi terbaru</h2>
+    <div class="card-body p-3 p-md-4">
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+            <div>
+                <h5 class="fw-bold text-dark m-0">Transaksi Terbaru</h5>
+                <small class="text-muted">Menampilkan maksimal 50 transaksi pelanggan terbaru di cabang ini</small>
+            </div>
+        </div>
         <?php if (!$transactions): ?>
             <p class="text-muted mb-0">Belum ada transaksi pelanggan di cabang ini.</p>
         <?php else: ?>
             <div class="table-responsive">
-                <table class="table align-middle mb-0">
-                    <thead><tr><th>Tanggal</th><th>Pelanggan</th><th>ID transaksi</th><th>Nilai transaksi</th><th>Status pembayaran</th><th>Status sewa</th></tr></thead>
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light text-muted">
+                        <tr>
+                            <th>Tanggal</th>
+                            <th>Pelanggan</th>
+                            <th>ID Transaksi</th>
+                            <th class="text-end">Nilai Transaksi</th>
+                            <th class="text-center">Status Pembayaran</th>
+                            <th class="text-center">Status Sewa</th>
+                        </tr>
+                    </thead>
                     <tbody>
-                        <?php foreach ($transactions as $transaction): ?>
+                        <?php foreach ($transactions as $transaction):
+                            $payRaw = $transaction['status_bayar'] ?? 'belum_bayar';
+                            $payBadge = match ($payRaw) {
+                                'lunas'               => 'bg-success-subtle text-success-emphasis',
+                                'ditolak'             => 'bg-danger-subtle text-danger-emphasis',
+                                'menunggu_verifikasi' => 'bg-warning-subtle text-warning-emphasis',
+                                default               => 'bg-secondary-subtle text-secondary-emphasis',
+                            };
+
+                            $sewaRaw = $transaction['status_sewa'] ?? '';
+                            $sewaBadge = match ($sewaRaw) {
+                                'aktif'                  => 'bg-success',
+                                'selesai'                => 'bg-secondary',
+                                'ditolak', 'dibatalkan'  => 'bg-danger',
+                                'siap'                   => 'bg-info text-dark',
+                                default                  => 'bg-warning text-dark',
+                            };
+                        ?>
                             <tr>
-                                <td><?= admin_escape(admin_format_datetime($transaction['created_at'])) ?></td>
-                                <td><?= admin_escape($transaction['nama_pelanggan']) ?><br><small class="text-muted"><?= admin_escape($transaction['email']) ?></small></td>
-                                <td><?= admin_escape($transaction['id_sewa']) ?></td>
-                                <td><?= admin_money($transaction['total_tagihan'] ?? $transaction['total_biaya']) ?></td>
-                                <td><?= admin_escape(ucwords(str_replace('_', ' ', $transaction['status_bayar'] ?? 'belum_bayar'))) ?></td>
-                                <td><?= admin_escape(ucfirst($transaction['status_sewa'])) ?></td>
+                                <td class="text-nowrap"><?= admin_escape(admin_format_datetime($transaction['created_at'])) ?></td>
+                                <td>
+                                    <div class="fw-semibold text-dark"><?= admin_escape($transaction['nama_pelanggan']) ?></div>
+                                    <small class="text-muted"><?= admin_escape($transaction['email']) ?></small>
+                                </td>
+                                <td class="text-nowrap fw-bold text-primary"><?= admin_escape($transaction['id_sewa']) ?></td>
+                                <td class="text-end text-nowrap fw-bold text-dark"><?= admin_money($transaction['total_tagihan'] ?? $transaction['total_biaya']) ?></td>
+                                <td class="text-center text-nowrap">
+                                    <span class="badge <?= $payBadge ?> rounded-pill px-3 py-1">
+                                        <?= admin_escape(ucwords(str_replace('_', ' ', $payRaw))) ?>
+                                    </span>
+                                </td>
+                                <td class="text-center text-nowrap">
+                                    <span class="badge <?= $sewaBadge ?> rounded-pill px-3 py-2">
+                                        <?= admin_escape(ucfirst($sewaRaw)) ?>
+                                    </span>
+                                </td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>
@@ -174,4 +264,24 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
         <?php endif; ?>
     </div>
 </section>
+
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const inputCari = document.getElementById('cariPelanggan');
+        const rows = Array.from(document.querySelectorAll('#tabelPelanggan tr.cust-row'));
+        const emptyRow = document.getElementById('emptyCustRow');
+
+        inputCari?.addEventListener('input', () => {
+            const q = inputCari.value.trim().toLowerCase();
+            let visible = 0;
+            rows.forEach(tr => {
+                const match = !q || (tr.dataset.search || '').includes(q);
+                tr.classList.toggle('d-none', !match);
+                if (match) visible++;
+            });
+            emptyRow?.classList.toggle('d-none', visible > 0);
+        });
+    });
+</script>
+
 <?php admin_page_footer(); ?>

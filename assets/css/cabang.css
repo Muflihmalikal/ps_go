@@ -1,4 +1,3 @@
-/* Pilihan cabang: tombol di topbar, modal pilih cabang, dan info cabang di beranda. Dimuat dari includes/header.php. */
 .cabang-btn { display: inline-flex; align-items: center; gap: .4rem; max-width: 230px; white-space: nowrap; }
 .cabang-btn-nama { overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 575.98px) { .cabang-btn { max-width: 130px; } }
@@ -15,7 +14,6 @@
 .cabang-info a { color: inherit; text-decoration: none; }
 .cabang-info a:hover { text-decoration: underline; }
 
-/* Ringkasan cabang di atas katalog beranda */
 .cabang-ringkas { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.25rem; padding: .85rem 1rem; margin-bottom: 1.25rem; border: 1px solid #dbe7ff; border-radius: 1rem; background: #f4f8ff; font-size: .85rem; }
 .cabang-ringkas .cabang-nama { font-weight: 700; color: #212529; }
 .cabang-ringkas .cabang-butir { display: inline-flex; align-items: center; gap: .4rem; color: #495057; }

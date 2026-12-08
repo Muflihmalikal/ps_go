@@ -3,8 +3,7 @@ require_once __DIR__ . '/../config/koneksi.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/cabang.php';
 
-// Awalan URL relatif menuju root proyek: "" di root, "../" di pelanggan/, dst.
-// Kedua path dinormalkan ke "/" dulu (di Windows path memakai "\").
+
 $__root = str_replace('\\', '/', (string) (realpath(dirname(__DIR__)) ?: dirname(__DIR__)));
 $__dir  = str_replace('\\', '/', (string) (realpath(dirname($_SERVER['SCRIPT_FILENAME'])) ?: dirname($_SERVER['SCRIPT_FILENAME'])));
 $__rel  = str_starts_with($__dir, $__root) ? trim(substr($__dir, strlen($__root)), '/') : '';
@@ -14,20 +13,20 @@ $currentPage = basename($_SERVER['SCRIPT_FILENAME']);
 $hiddenHeaderPages = ['form_sewa.php', 'pembayaran.php'];
 $userLogin = current_user();
 
-// Cabang: daftar cabang aktif + cabang yang dipilih pelanggan (sesi/cookie; satu-satunya cabang aktif dipilih otomatis).
+
 $daftarCabang  = cabang_daftar($pdo);
 $cabangDipilih = cabang_pilihan($daftarCabang);
 $tampilCabang  = !in_array($currentPage, $hiddenHeaderPages, true);
-// Beranda (katalog unit) baru terbuka setelah pelanggan memilih cabang. Halaman lain tidak dipaksa.
+
 $modalWajib    = $currentPage === 'index.php' && $cabangDipilih === null && count($daftarCabang) > 1;
 $kembaliCabang = ltrim(($__rel === '' ? '' : $__rel . '/') . $currentPage, '/');   // halaman tujuan setelah memilih (divalidasi lagi di pilih_cabang.php)
-// Badge jam buka mengikuti cabang yang dipilih.
+
 $statusBuka = ($tampilCabang && $cabangDipilih) ? cabang_status($cabangDipilih) : null;
 
-// Lonceng notifikasi hanya untuk pelanggan yang sudah masuk (data dari pelanggan/notifikasi.php, logika di assets/js/app.js).
+
 $tampilNotif = $userLogin && ($userLogin['role'] ?? '') === 'pelanggan' && !in_array($currentPage, $hiddenHeaderPages, true);
 
-// Inisial untuk avatar: huruf pertama dari dua kata pertama nama (aman untuk huruf non-Latin).
+
 $inisialHeader = '';
 if ($userLogin) {
     foreach (array_slice(preg_split('/\s+/u', trim((string) $userLogin['nama'])) ?: [], 0, 2) as $kata) {

@@ -1,20 +1,9 @@
 <?php
 
-/**
- * includes/cabang.php
- * Cabang yang dipilih pelanggan: daftar cabang aktif (beserta ringkasan paket), cabang terpilih
- * (sesi, lalu cookie), status buka/tutup, serta tautan peta dan WhatsApp.
- * Dipakai oleh includes/header.php, index.php, dan pilih_cabang.php.
- */
-
-const CABANG_COOKIE      = 'ps_cabang';   // ingatan pilihan antar kunjungan
+const CABANG_COOKIE      = 'ps_cabang';   
 const CABANG_COOKIE_HARI = 180;
 
 if (!function_exists('cabang_daftar')) {
-    /**
-     * Cabang aktif. Dengan $denganStatistik, tiap cabang membawa jumlah_paket dan paket_tersedia
-     * (null bila ringkasan gagal dihitung; daftar cabang tetap tampil).
-     */
     function cabang_daftar(PDO $pdo, bool $denganStatistik = true): array
     {
         $dasar = 'SELECT c.id_cabang, c.nama_cabang, c.alamat, c.koordinat, c.no_wa, c.jam_buka, c.jam_tutup';
@@ -49,11 +38,6 @@ if (!function_exists('cabang_daftar')) {
 }
 
 if (!function_exists('cabang_pilihan')) {
-    /**
-     * Cabang yang sedang dipilih: dari sesi, bila tidak ada dari cookie. Selalu dicocokkan dengan daftar cabang aktif,
-     * jadi cabang yang sudah dinonaktifkan atau cookie rekayasa tidak berlaku. Bila hanya ada satu cabang aktif,
-     * cabang itu otomatis dipilih. Null = pelanggan belum memilih.
-     */
     function cabang_pilihan(array $daftar): ?array
     {
         if (!$daftar) {
@@ -92,10 +76,6 @@ if (!function_exists('cabang_pilihan')) {
 }
 
 if (!function_exists('cabang_status')) {
-    /**
-     * Status buka/tutup sekarang. Kembalian: buka (bool), sepanjang (24 jam), jam (teks rentang), teks (ringkas untuk badge).
-     * Mendukung jam tutup lewat tengah malam (mis. 18:00 - 02:00). Jam buka = jam tutup atau kosong dianggap 24 jam.
-     */
     function cabang_status(array $c, ?DateTimeImmutable $sekarang = null): array
     {
         $buka  = $c['jam_buka'] ?? null;
@@ -117,7 +97,6 @@ if (!function_exists('cabang_status')) {
 }
 
 if (!function_exists('cabang_maps_url')) {
-    /** Tautan Google Maps dari koordinat (atau alamat bila koordinat kosong). Kosong bila keduanya tidak ada. */
     function cabang_maps_url(array $c): string
     {
         $tujuan = trim((string) ($c['koordinat'] ?? ''));
@@ -129,7 +108,6 @@ if (!function_exists('cabang_maps_url')) {
 }
 
 if (!function_exists('cabang_wa_url')) {
-    /** Tautan WhatsApp dari nomor lokal (08xx -> 62xx). Kosong bila nomor tidak ada. */
     function cabang_wa_url(?string $no): string
     {
         $d = preg_replace('/\D/', '', (string) $no) ?? '';

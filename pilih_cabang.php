@@ -1,13 +1,4 @@
 <?php
-
-/**
- * pilih_cabang.php
- * Menyimpan cabang pilihan pelanggan (sesi + cookie), lalu kembali ke halaman asal.
- * Terbuka untuk pengunjung yang belum masuk. Perlu token CSRF; pilihan yang tidak valid diabaikan (pilihan lama tetap).
- *
- * POST: id_cabang (cabang aktif), kembali (opsional: halaman .php di proyek ini, mis. "index.php" atau "pelanggan/Pesanan.php").
- */
-
 require_once __DIR__ . '/config/koneksi.php';
 require_once __DIR__ . '/includes/cabang.php';
 
@@ -16,7 +7,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     exit;
 }
 
-// Tujuan balik dibatasi ke berkas .php yang benar-benar ada di proyek (bukan URL bebas), supaya tidak bisa dipakai untuk open redirect.
 $kembali = 'index.php';
 $usulan  = (string) ($_POST['kembali'] ?? '');
 if (preg_match('#^(?:[A-Za-z0-9_-]+/)?[A-Za-z0-9_-]+\.php$#', $usulan) && is_file(__DIR__ . '/' . $usulan)) {

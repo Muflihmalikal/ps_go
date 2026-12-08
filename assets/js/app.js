@@ -5,8 +5,6 @@
     const $ = (id) => document.getElementById(id);
     const rupiah = (n) => 'Rp ' + Number(n).toLocaleString('id-ID');
 
-    /* ---------- 1. Sidebar responsif ----------
-       Off-canvas di layar < 992px. Mendukung beberapa tombol #menuBtn (topbar dan mobile-bar). */
     function initSidebar() {
         const sidebar = $('sidebar');
         if (!sidebar) return;
@@ -25,7 +23,6 @@
             if (e.key === 'Escape') buka(false);
         });
 
-        // Layar melebar ke desktop: tutup panel agar tidak tertinggal terbuka.
         const lebar = window.matchMedia('(min-width: 992px)');
         const tutupSaatLebar = (e) => {
             if (e.matches) buka(false);
@@ -34,12 +31,10 @@
         else if (lebar.addListener) lebar.addListener(tutupSaatLebar);
     }
 
-    /* ---------- 2. Katalog beranda ---------- */
     const KELAS_TOMBOL_AKTIF = ['btn-primary', 'fw-semibold'];
     const KELAS_TOMBOL_BIASA = ['bg-light', 'border', 'text-secondary'];
     let kategoriAktif = 'semua';
 
-    // Sama dengan server (proses_sewa.php): Jumat, Sabtu, Minggu = weekend.
     function jenisTarifUntuk(tanggal) {
         const hari = tanggal.getDay();
         return hari === 0 || hari >= 5 ? 'weekend' : 'weekday';
@@ -54,7 +49,6 @@
         });
     }
 
-    // Dipanggil dari onclick di index.php.
     function ubahKategori(tombolAktif, kategori) {
         kategoriAktif = kategori;
         document.querySelectorAll('.tombol-kategori').forEach((btn) => {
@@ -65,7 +59,6 @@
         filterKatalog();
     }
 
-    // Harga di kartu mengikuti tarif terpilih, dan tautan "Sewa" membawa pilihan itu (?tarif=...).
     function perbaruiHarga(jenis) {
         const weekend = jenis === 'weekend';
         document.querySelectorAll('.item-produk').forEach((kartu) => {
@@ -85,7 +78,6 @@
         });
     }
 
-    // Dipanggil dari onclick di index.php.
     function geserTarif(keWeekend) {
         perbaruiHarga(keWeekend ? 'weekend' : 'weekday');
         const slider = $('sliderTarif');
@@ -109,10 +101,6 @@
         if ($('cekSedia')) $('cekSedia').addEventListener('change', filterKatalog);
     }
 
-    /* ---------- 3. Notifikasi pelanggan (lonceng di topbar) ----------
-       Data dari pelanggan/notifikasi.php. Semua teks dari server dipasang lewat textContent (bukan innerHTML).
-       Penanda "sudah dibaca" disimpan server (tabel notifikasi_dibaca); bila tabel itu belum ada, server menjawab
-       penyimpanan = "lokal" dan penanda disimpan di browser dengan awalan "ps_notif_" (bukan "psr_", yang dibersihkan di bawah). */
     function initNotifikasi() {
         const wrap = $('notifWrap');
         if (!wrap) return;
@@ -133,14 +121,13 @@
         const JENIS_VALID = ['sukses', 'info', 'peringatan', 'bahaya'];
 
         let data = null;
-        let selisihWaktu = 0;          // jam server dikurangi jam perangkat (ms), agar "5 menit lalu" tetap akurat
+        let selisihWaktu = 0;         
         let gagalBeruntun = 0;
         let timer = null;
         let terbuka = false;
         let toastAktif = null;
-        let sudahCoba = false;         // true setelah pemuatan pertama selesai (berhasil atau gagal)
+        let sudahCoba = false;         
 
-        /* --- penanda dibaca di browser (cadangan) --- */
         function bacaLokal() {
             try {
                 const isi = JSON.parse(window.localStorage.getItem(kunciLokal) || '[]');
@@ -153,7 +140,7 @@
             try {
                 window.localStorage.setItem(kunciLokal, JSON.stringify(Array.from(set).slice(-200)));
             } catch (err) {
-                /* penyimpanan diblokir: penanda hanya berlaku selama halaman terbuka */
+        
             }
         }
 
@@ -181,7 +168,6 @@
             return new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
         }
 
-        // Hanya tautan satu asal (origin) yang diikuti.
         function tautanAman(url) {
             try {
                 const u = new URL(url, endpoint);
@@ -268,7 +254,6 @@
             daftar.replaceChildren(...anak);
         }
 
-        /* --- posisi & buka/tutup panel --- */
         function posisi() {
             if (!terbuka) return;
             const r = tombol.getBoundingClientRect();
@@ -284,7 +269,7 @@
             if (ya) {
                 tutupToast();
                 posisi();
-                render();          // segarkan teks waktu relatif
+                render();          
                 muat();
             }
         }
@@ -329,7 +314,6 @@
             setTimeout(() => { if (toastAktif === el) tutupToast(); }, 7000);
         }
 
-        /* --- komunikasi dengan server --- */
         function terapkan(json) {
             if (!json || json.ok !== true || !Array.isArray(json.item)) throw new Error('format jawaban tidak dikenal');
             const selisih = Date.parse(json.sekarang) - Date.now();
@@ -374,7 +358,6 @@
 
         async function tandai(aksi, daftarKunci) {
             if (data) {
-                // Perbarui tampilan dulu; server menjadi sumber kebenaran pada jawaban berikutnya.
                 const sasaran = aksi === 'semua' ? data.item.map((it) => it.kunci) : daftarKunci;
                 if (modeLokal()) {
                     const set = bacaLokal();
@@ -391,13 +374,12 @@
                 badan.set('aksi', aksi);
                 daftarKunci.forEach((k) => badan.append('kunci[]', k));
                 const res = await fetch(endpoint, {
-                    method: 'POST', credentials: 'same-origin', keepalive: true,           // keepalive: tetap terkirim walau halaman berpindah
+                    method: 'POST', credentials: 'same-origin', keepalive: true,          
                     headers: { 'X-CSRF-Token': csrf, Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
                     body: badan,
                 });
                 if (res.ok) terapkan(await res.json());
             } catch (err) {
-                /* tampilan sudah diperbarui; polling berikutnya menyelaraskan lagi */
             }
         }
 
@@ -411,9 +393,6 @@
         muat();
     }
 
-    /* ---------- 4. Pilih cabang ----------
-       Modal #modalCabang (includes/header.php) terbuka otomatis di beranda selama pelanggan belum memilih cabang
-       (data-wajib="1"; tidak bisa ditutup). Tombol cabang di topbar membukanya lewat atribut data-bs-toggle. */
     function initPilihCabang() {
         const modal = $('modalCabang');
         if (!modal || modal.dataset.wajib !== '1') return;
@@ -424,9 +403,6 @@
         else window.addEventListener('load', tampilkan);          // bundel Bootstrap dimuat setelah skrip ini
     }
 
-    /* ---------- 5. Pembersihan sekali jalan ----------
-       Versi lama menyimpan data simulasi (katalog, draf pesanan) di penyimpanan browser dengan awalan "psr_".
-       Datanya tidak dipakai lagi; hapus agar tidak tertinggal di perangkat pengguna. */
     function bersihkanSisaSimulasi() {
         [window.localStorage, window.sessionStorage].forEach((penyimpanan) => {
             try {
@@ -434,15 +410,11 @@
                     .filter((kunci) => kunci.startsWith('psr_'))
                     .forEach((kunci) => penyimpanan.removeItem(kunci));
             } catch (err) {
-                /* penyimpanan diblokir browser: abaikan */
             }
         });
     }
 
-    /* ---------- Penjalan ---------- */
     function jalankan() {
-        // Tiap modul punya guard sendiri (hanya jalan bila elemen halamannya ada),
-        // dan error di satu modul tidak menghentikan modul lain.
         [initSidebar, initBeranda, initNotifikasi, initPilihCabang, bersihkanSisaSimulasi].forEach((fn) => {
             try {
                 fn();
@@ -455,6 +427,5 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', jalankan);
     else jalankan();
 
-    // Fungsi yang dipanggil lewat atribut onclick di index.php harus ada di scope global.
     Object.assign(window, { ubahKategori, geserTarif });
 })();
