@@ -63,10 +63,10 @@ try {
     $stmt->execute(['email' => $email]);
     $user = $stmt->fetch();
 
-    if ($user) {
+    if ($user && !empty($user['password'])) {
         $cocok = password_verify($password, (string) $user['password']);
     } else {
-        password_hash($password, PASSWORD_DEFAULT);   // hasil dibuang
+        password_hash($password, PASSWORD_DEFAULT);
         $cocok = false;
     }
 
@@ -74,15 +74,17 @@ try {
         rate_limit_hit($pdo, 'login', $kIp);
         rate_limit_hit($pdo, 'login', $kPasangan);
         rate_limit_hit($pdo, 'login', $kEmail);
+
+        if ($user && empty($user['password'])) {
+            login_kembali('Akun ini terdaftar menggunakan Google. Silakan klik "Lanjutkan dengan Google".', $email);
+        }
         login_kembali('Email atau password salah.', $email);
     }
 
-    // Password benar, tetapi akun dinonaktifkan pengelola.
     if ((int) $user['aktif'] !== 1) {
         login_kembali('Akun Anda dinonaktifkan. Hubungi pengelola.', $email);
     }
 
-    // Catatan tambahan: kegagalan di sini tidak boleh menggagalkan login.
     try {
         if (password_needs_rehash((string) $user['password'], PASSWORD_DEFAULT)) {
             $pdo->prepare('UPDATE users SET password = :p WHERE id_user = :id')
@@ -94,10 +96,9 @@ try {
         error_log('proses_login: gagal memperbarui data akun: ' . $e->getMessage());
     }
 
-    // Login sukses
     session_regenerate_id(true);
-    unset($_SESSION['csrf_token']);           // token baru dibuat otomatis saat dibutuhkan
-    $_SESSION['_mulai'] = time();             // batas 12 jam dihitung dari login
+    unset($_SESSION['csrf_token']);
+    $_SESSION['_mulai'] = time();
 
     $_SESSION['user'] = [
         'id_user'           => (int) $user['id_user'],

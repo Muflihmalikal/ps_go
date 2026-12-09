@@ -1,19 +1,5 @@
--- =====================================================================
--- 002_alokasi_unit.sql
--- Stok komponen dipakai bersama antara paket combo dan sewa satuan.
--- Unit yang dipakai sebuah penyewaan dicatat di tabel penyewaan_unit,
--- menggantikan kolom penyewaan.id_unit.
---
--- Jalankan SETELAH 001_schema_awal.sql, dan bersamaan dengan
--- proses_sewa.php versi baru (versi lama membutuhkan kolom id_unit).
--- Disarankan backup dulu:  pg_dump -U postgres ps_go > backup_sebelum_002.sql
--- =====================================================================
-
 BEGIN;
 
--- ---------------------------------------------------------------------
--- 0. Pengaman: paket combo tidak boleh punya unit fisik sendiri
--- ---------------------------------------------------------------------
 DO $$
 BEGIN
     IF EXISTS (
@@ -43,14 +29,6 @@ CREATE TRIGGER trg_unit_bukan_combo
     BEFORE INSERT OR UPDATE OF id_paket ON unit_ps
     FOR EACH ROW EXECUTE FUNCTION cek_unit_bukan_combo();
 
--- ---------------------------------------------------------------------
--- 1. Tabel alokasi: unit apa saja yang dipakai sebuah penyewaan
---    - sewa satuan : 1 baris
---    - sewa combo  : 1 baris per unit komponen (mis. 1 PS4 + 1 TV)
---    Kolom waktu_mulai, waktu_kembali_rencana, aktif adalah salinan yang
---    diisi dan disinkronkan trigger (dibutuhkan constraint anti-bentrok).
---    Dari PHP cukup isi id_sewa dan id_unit.
--- ---------------------------------------------------------------------
 CREATE TABLE penyewaan_unit (
     id_sewa                VARCHAR(30) NOT NULL
                            REFERENCES penyewaan (id_sewa) ON UPDATE CASCADE ON DELETE CASCADE,
@@ -62,7 +40,6 @@ CREATE TABLE penyewaan_unit (
     created_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (id_sewa, id_unit),
 
-    -- Satu unit tidak boleh dialokasikan ke dua penyewaan aktif yang jadwalnya beririsan
     CONSTRAINT ex_alokasi_unit_tidak_bentrok EXCLUDE USING gist (
         id_unit WITH =,
         tstzrange(waktu_mulai, waktu_kembali_rencana, '[)') WITH &&
@@ -71,7 +48,6 @@ CREATE TABLE penyewaan_unit (
 
 CREATE INDEX idx_penyewaan_unit_unit ON penyewaan_unit (id_unit);
 
--- Validasi + isi salinan jadwal saat baris dibuat (atau unitnya diganti)
 CREATE FUNCTION isi_penyewaan_unit() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -95,7 +71,6 @@ BEGIN
             USING ERRCODE = 'check_violation';
     END IF;
 
-    -- Unit harus dari paket yang disewa, atau dari salah satu komponen paket combo-nya
     IF u.id_paket <> s.id_paket AND NOT EXISTS (
         SELECT 1 FROM paket_komponen k
          WHERE k.id_paket_parent = s.id_paket AND k.id_paket_child = u.id_paket
@@ -115,7 +90,6 @@ CREATE TRIGGER trg_penyewaan_unit_isi
     BEFORE INSERT OR UPDATE OF id_sewa, id_unit ON penyewaan_unit
     FOR EACH ROW EXECUTE FUNCTION isi_penyewaan_unit();
 
--- Jadwal/status penyewaan berubah -> alokasinya ikut (mis. batal = unit bebas lagi)
 CREATE FUNCTION sinkron_penyewaan_unit() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -136,9 +110,6 @@ CREATE TRIGGER trg_penyewaan_sinkron_unit
        OR OLD.status_sewa IS DISTINCT FROM NEW.status_sewa)
     EXECUTE FUNCTION sinkron_penyewaan_unit();
 
--- ---------------------------------------------------------------------
--- 2. Pindahkan data lama, lalu hapus penyewaan.id_unit
--- ---------------------------------------------------------------------
 INSERT INTO penyewaan_unit (id_sewa, id_unit)
 SELECT id_sewa, id_unit FROM penyewaan WHERE id_unit IS NOT NULL;
 
@@ -147,13 +118,6 @@ ALTER TABLE penyewaan DROP CONSTRAINT IF EXISTS fk_penyewaan_unit;
 ALTER TABLE penyewaan DROP COLUMN IF EXISTS id_unit;
 ALTER TABLE unit_ps   DROP CONSTRAINT IF EXISTS uq_unit_id_paket;
 
--- ---------------------------------------------------------------------
--- 3. View & fungsi bantu (dipakai PHP agar logika stok ada di satu tempat)
--- ---------------------------------------------------------------------
-
--- Unit apa yang dibutuhkan untuk menyewa sebuah paket:
---   paket biasa -> dirinya sendiri x 1
---   paket combo -> komponen-komponennya (sesuai paket_komponen.jumlah)
 CREATE VIEW v_kebutuhan_unit AS
 SELECT p.id_paket        AS id_paket,
        p.id_paket        AS id_paket_unit,
@@ -166,7 +130,6 @@ SELECT k.id_paket_parent AS id_paket,
        k.jumlah          AS jumlah
   FROM paket_komponen k;
 
--- Unit milik sebuah paket (paket biasa/komponen) yang kosong pada rentang waktu tertentu
 CREATE FUNCTION unit_kosong(p_id_paket INT, p_mulai TIMESTAMPTZ, p_kembali TIMESTAMPTZ)
 RETURNS SETOF unit_ps
 LANGUAGE sql STABLE AS $$
@@ -184,8 +147,6 @@ LANGUAGE sql STABLE AS $$
      ORDER BY u.id_unit;
 $$;
 
--- Stok tersedia SEKARANG per paket (untuk katalog).
--- Paket combo = jumlah set lengkap yang bisa dibentuk dari komponen yang masih bebas.
 CREATE VIEW v_stok_paket AS
 WITH bebas AS (
     SELECT u.id_paket, count(*)::int AS jumlah_bebas
@@ -213,15 +174,3 @@ INSERT INTO schema_migrations (versi, keterangan)
 VALUES ('002_alokasi_unit', 'Alokasi unit bersama (combo + satuan) lewat penyewaan_unit; hapus penyewaan.id_unit');
 
 COMMIT;
-
--- =====================================================================
--- CONTOH PEMAKAIAN DARI PHP
--- =====================================================================
--- Kebutuhan unit sebuah paket (hasil kosong = paket combo belum punya komponen):
---   SELECT id_paket_unit, jumlah FROM v_kebutuhan_unit WHERE id_paket = :p ORDER BY id_paket_unit;
--- Unit kosong untuk satu komponen:
---   SELECT id_unit FROM unit_kosong(:paket_unit, CAST(:m AS timestamptz), CAST(:s AS timestamptz)) LIMIT :jumlah;
--- Setelah INSERT INTO penyewaan, catat alokasinya (satu baris per unit):
---   INSERT INTO penyewaan_unit (id_sewa, id_unit) VALUES (:sewa, :unit);
--- Stok katalog:
---   SELECT p.*, s.stok_tersedia FROM paket_sewa p JOIN v_stok_paket s USING (id_paket);

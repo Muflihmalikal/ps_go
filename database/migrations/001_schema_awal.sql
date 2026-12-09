@@ -25,16 +25,13 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- 2. Cabang
--- ---------------------------------------------------------------------
 CREATE TABLE cabang (
     id_cabang    SERIAL PRIMARY KEY,
     nama_cabang  VARCHAR(100) NOT NULL,
     alamat       TEXT NOT NULL,
     koordinat    VARCHAR(100),
     no_wa        VARCHAR(20),
-    jam_buka     TIME,          -- NULL pada jam_buka DAN jam_tutup = buka 24 jam
+    jam_buka     TIME,
     jam_tutup    TIME,
     is_active    BOOLEAN NOT NULL DEFAULT TRUE,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -42,9 +39,6 @@ CREATE TABLE cabang (
     CONSTRAINT ck_cabang_jam CHECK ((jam_buka IS NULL) = (jam_tutup IS NULL))
 );
 
--- ---------------------------------------------------------------------
--- 3. Pengguna (owner, admin, operator, pelanggan)
--- ---------------------------------------------------------------------
 CREATE TABLE users (
     id_user            SERIAL PRIMARY KEY,
     id_cabang          INT REFERENCES cabang (id_cabang) ON UPDATE CASCADE ON DELETE RESTRICT,
@@ -54,8 +48,8 @@ CREATE TABLE users (
     no_wa              VARCHAR(20)  NOT NULL,
     role               VARCHAR(20)  NOT NULL DEFAULT 'pelanggan',
     is_member          BOOLEAN NOT NULL DEFAULT FALSE,
-    is_walkin          BOOLEAN NOT NULL DEFAULT FALSE,   -- akun khusus untuk sewa "di tempat"
-    is_active          BOOLEAN NOT NULL DEFAULT TRUE,    -- nonaktifkan akun, jangan dihapus
+    is_walkin          BOOLEAN NOT NULL DEFAULT FALSE,
+    is_active          BOOLEAN NOT NULL DEFAULT TRUE,
     status_verifikasi  VARCHAR(20)  NOT NULL DEFAULT 'unverified',
     last_login_at      TIMESTAMPTZ,
     created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -70,9 +64,6 @@ CREATE UNIQUE INDEX ux_users_email_lower ON users (lower(email));
 CREATE UNIQUE INDEX ux_users_satu_walkin ON users (is_walkin) WHERE is_walkin;
 CREATE INDEX idx_users_role_cabang ON users (role, id_cabang);
 
--- ---------------------------------------------------------------------
--- 4. Master paket & tarif
--- ---------------------------------------------------------------------
 CREATE TABLE paket_sewa (
     id_paket         SERIAL PRIMARY KEY,
     id_cabang        INT NOT NULL REFERENCES cabang (id_cabang) ON UPDATE CASCADE ON DELETE RESTRICT,
@@ -83,11 +74,11 @@ CREATE TABLE paket_sewa (
     tag_highlight    VARCHAR(100),
     deskripsi        TEXT,
     gambar           VARCHAR(255),
-    harga_wk_12h     NUMERIC(12,2) NOT NULL DEFAULT 0,   -- weekday (Senin-Kamis)
+    harga_wk_12h     NUMERIC(12,2) NOT NULL DEFAULT 0,
     harga_wk_24h     NUMERIC(12,2) NOT NULL DEFAULT 0,
-    harga_wn_12h     NUMERIC(12,2) NOT NULL DEFAULT 0,   -- weekend (Jumat-Minggu)
+    harga_wn_12h     NUMERIC(12,2) NOT NULL DEFAULT 0,
     harga_wn_24h     NUMERIC(12,2) NOT NULL DEFAULT 0,
-    denda_per_jam    NUMERIC(12,2) NOT NULL DEFAULT 0,   -- isi sesuai kebijakan toko
+    denda_per_jam    NUMERIC(12,2) NOT NULL DEFAULT 0,
     override_status  VARCHAR(20)  NOT NULL DEFAULT 'auto',
     is_active        BOOLEAN NOT NULL DEFAULT TRUE,
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -104,7 +95,6 @@ CREATE TABLE paket_sewa (
 
 CREATE INDEX idx_paket_katalog ON paket_sewa (id_cabang, kategori) WHERE is_active;
 
--- Komponen paket combo (mis. combo Playbox = 1 PS4 + 1 TV)
 CREATE TABLE paket_komponen (
     id_paket_parent  INT NOT NULL REFERENCES paket_sewa (id_paket) ON UPDATE CASCADE ON DELETE CASCADE,
     id_paket_child   INT NOT NULL REFERENCES paket_sewa (id_paket) ON UPDATE CASCADE ON DELETE CASCADE,
@@ -116,7 +106,6 @@ CREATE TABLE paket_komponen (
 
 CREATE INDEX idx_komponen_child ON paket_komponen (id_paket_child);
 
--- Induk harus combo, anak bukan combo, dan keduanya satu cabang
 CREATE FUNCTION cek_paket_komponen() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -146,11 +135,6 @@ CREATE TRIGGER trg_paket_komponen_cek
     BEFORE INSERT OR UPDATE ON paket_komponen
     FOR EACH ROW EXECUTE FUNCTION cek_paket_komponen();
 
--- ---------------------------------------------------------------------
--- 5. Unit fisik (PS, TV, set combo)
---    Set combo didaftarkan sebagai unit sendiri (mis. CMB-001) di paket
---    combo. Unit komponennya jangan didaftarkan lagi sebagai unit terpisah.
--- ---------------------------------------------------------------------
 CREATE TABLE unit_ps (
     id_unit          SERIAL PRIMARY KEY,
     id_cabang        INT NOT NULL REFERENCES cabang (id_cabang) ON UPDATE CASCADE ON DELETE RESTRICT,
@@ -169,11 +153,6 @@ CREATE TABLE unit_ps (
 
 CREATE INDEX idx_unit_paket_status ON unit_ps (id_paket, status_unit);
 
--- ---------------------------------------------------------------------
--- 6. Penyewaan (transaksi utama)
---    Nama, email, dan WA pelanggan TIDAK diduplikasi di sini: ambil dari users.
---    Sewa "di tempat" memakai akun users.is_walkin = TRUE.
--- ---------------------------------------------------------------------
 CREATE TABLE penyewaan (
     id_sewa                    VARCHAR(30) PRIMARY KEY DEFAULT generate_kode_sewa(),
     id_user                    INT NOT NULL REFERENCES users (id_user) ON UPDATE CASCADE ON DELETE RESTRICT,
@@ -185,13 +164,13 @@ CREATE TABLE penyewaan (
     tipe_sewa                  VARCHAR(20)  NOT NULL DEFAULT 'jam',
     durasi                     INT NOT NULL DEFAULT 1,
     jenis_tarif                VARCHAR(20)  NOT NULL DEFAULT 'weekday',
-    jenis_jaminan              VARCHAR(50),                 -- KTP / SIM / STNK
+    jenis_jaminan              VARCHAR(50), 
     foto_jaminan               VARCHAR(255),
     status_verifikasi_jaminan  VARCHAR(20)  NOT NULL DEFAULT 'menunggu',
     waktu_mulai                TIMESTAMPTZ NOT NULL,
     waktu_kembali_rencana      TIMESTAMPTZ NOT NULL,
     waktu_kembali_aktual       TIMESTAMPTZ,
-    harga_12h_snapshot         NUMERIC(12,2) NOT NULL,      -- harga saat pesan (tidak ikut berubah)
+    harga_12h_snapshot         NUMERIC(12,2) NOT NULL,
     harga_24h_snapshot         NUMERIC(12,2) NOT NULL,
     biaya_sewa                 NUMERIC(12,2) NOT NULL DEFAULT 0,
     total_biaya                NUMERIC(12,2) NOT NULL DEFAULT 0,
@@ -220,7 +199,6 @@ CREATE TABLE penyewaan (
     CONSTRAINT ck_penyewaan_snapshot        CHECK (harga_12h_snapshot >= 0 AND harga_24h_snapshot >= 0),
     CONSTRAINT ck_penyewaan_biaya_wajar     CHECK (biaya_sewa >= 0 AND total_biaya >= biaya_sewa),
 
-    -- Satu unit tidak boleh dipakai dua pesanan aktif pada rentang waktu yang beririsan
     CONSTRAINT ex_penyewaan_unit_tidak_bentrok EXCLUDE USING gist (
         id_unit WITH =,
         tstzrange(waktu_mulai, waktu_kembali_rencana, '[)') WITH &&
@@ -233,7 +211,6 @@ CREATE INDEX idx_penyewaan_status      ON penyewaan (status_sewa, waktu_mulai);
 CREATE INDEX idx_penyewaan_cabang_waktu ON penyewaan (id_cabang, waktu_mulai DESC);
 CREATE INDEX idx_penyewaan_kedaluwarsa ON penyewaan (batas_bayar) WHERE status_sewa = 'menunggu';
 
--- Detail pengantaran (hanya untuk tipe_layanan = 'delivery')
 CREATE TABLE delivery_info (
     id_delivery      SERIAL PRIMARY KEY,
     id_sewa          VARCHAR(30) NOT NULL UNIQUE
@@ -248,9 +225,6 @@ CREATE TABLE delivery_info (
     CONSTRAINT ck_delivery_angka  CHECK (jarak_km >= 0 AND ongkir >= 0)
 );
 
--- ---------------------------------------------------------------------
--- 7. Pembayaran (satu baris per penyewaan)
--- ---------------------------------------------------------------------
 CREATE TABLE pembayaran (
     id_pembayaran           SERIAL PRIMARY KEY,
     id_sewa                 VARCHAR(30) NOT NULL UNIQUE
@@ -261,7 +235,7 @@ CREATE TABLE pembayaran (
     nama_pengirim           VARCHAR(100),
     bank_asal               VARCHAR(50),
     file_bukti              VARCHAR(255),
-    bukti_hash              CHAR(64),        -- SHA-256 file asli, untuk mendeteksi bukti dipakai ulang
+    bukti_hash              CHAR(64),
     total_tagihan           NUMERIC(12,2) NOT NULL DEFAULT 0,
     status_bayar            VARCHAR(20) NOT NULL DEFAULT 'belum_bayar',
     catatan_verifikasi      TEXT,
@@ -279,7 +253,6 @@ CREATE TABLE pembayaran (
     )
 );
 
--- Satu bukti tidak boleh dipakai di dua pembayaran yang masih berjalan/lunas
 CREATE UNIQUE INDEX ux_pembayaran_bukti_hash_aktif
     ON pembayaran (bukti_hash)
     WHERE bukti_hash IS NOT NULL AND status_bayar <> 'ditolak';
@@ -287,7 +260,6 @@ CREATE UNIQUE INDEX ux_pembayaran_midtrans
     ON pembayaran (midtrans_order_id) WHERE midtrans_order_id IS NOT NULL;
 CREATE INDEX idx_pembayaran_status ON pembayaran (status_bayar);
 
--- Rekening bank & QRIS tujuan pembayaran per cabang (menggantikan teks [Nama Bank])
 CREATE TABLE rekening_pembayaran (
     id_rekening  SERIAL PRIMARY KEY,
     id_cabang    INT NOT NULL REFERENCES cabang (id_cabang) ON UPDATE CASCADE ON DELETE CASCADE,
@@ -307,9 +279,6 @@ CREATE TABLE rekening_pembayaran (
 
 CREATE INDEX idx_rekening_cabang ON rekening_pembayaran (id_cabang) WHERE is_active;
 
--- ---------------------------------------------------------------------
--- 8. Serah-terima, denda, pengeluaran
--- ---------------------------------------------------------------------
 CREATE TABLE log_serah_terima (
     id_log        SERIAL PRIMARY KEY,
     id_sewa       VARCHAR(30) NOT NULL REFERENCES penyewaan (id_sewa) ON UPDATE CASCADE ON DELETE RESTRICT,
@@ -351,10 +320,6 @@ CREATE TABLE pengeluaran (
 
 CREATE INDEX idx_pengeluaran_cabang_tanggal ON pengeluaran (id_cabang, tanggal DESC);
 
--- ---------------------------------------------------------------------
--- 9. Keamanan: pembatasan percobaan & jejak audit
--- ---------------------------------------------------------------------
--- kunci = SHA-256 (hex) dari IP atau email; jangan simpan nilai mentahnya.
 CREATE TABLE percobaan_akses (
     id_percobaan  BIGSERIAL PRIMARY KEY,
     jenis         VARCHAR(20) NOT NULL,
@@ -381,7 +346,7 @@ $$;
 CREATE TABLE audit_log (
     id_audit    BIGSERIAL PRIMARY KEY,
     id_user     INT REFERENCES users (id_user) ON UPDATE CASCADE ON DELETE SET NULL,
-    aksi        VARCHAR(60) NOT NULL,      -- mis. 'verifikasi_bayar', 'ubah_status_sewa'
+    aksi        VARCHAR(60) NOT NULL,
     tabel       VARCHAR(60),
     id_target   VARCHAR(60),
     detail      JSONB,
@@ -392,10 +357,6 @@ CREATE TABLE audit_log (
 CREATE INDEX idx_audit_target ON audit_log (tabel, id_target);
 CREATE INDEX idx_audit_waktu  ON audit_log (created_at DESC);
 
--- ---------------------------------------------------------------------
--- 10. Pembatalan otomatis pesanan kedaluwarsa
---     Dipanggil dari PHP: SELECT batalkan_pesanan_kedaluwarsa();
--- ---------------------------------------------------------------------
 CREATE FUNCTION batalkan_pesanan_kedaluwarsa() RETURNS integer
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -426,9 +387,6 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- 11. Trigger updated_at
--- ---------------------------------------------------------------------
 CREATE TRIGGER trg_cabang_updated     BEFORE UPDATE ON cabang     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_users_updated      BEFORE UPDATE ON users      FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_paket_updated      BEFORE UPDATE ON paket_sewa FOR EACH ROW EXECUTE FUNCTION set_updated_at();
@@ -436,11 +394,6 @@ CREATE TRIGGER trg_unit_updated       BEFORE UPDATE ON unit_ps    FOR EACH ROW E
 CREATE TRIGGER trg_penyewaan_updated  BEFORE UPDATE ON penyewaan  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_pembayaran_updated BEFORE UPDATE ON pembayaran FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- ---------------------------------------------------------------------
--- 12. Data wajib: akun walk-in untuk sewa "di tempat"
---     Password '!' bukan hash yang valid, jadi akun ini tidak bisa dipakai login.
---     Ubah no_wa sesuai kebutuhan.
--- ---------------------------------------------------------------------
 INSERT INTO users (nama, email, password, no_wa, role, is_walkin, status_verifikasi)
 VALUES ('Pelanggan Walk-in', 'walkin@ps-go.local', '!', '0000000000', 'pelanggan', TRUE, 'verified');
 
@@ -449,12 +402,4 @@ VALUES ('001_schema_awal', 'Skema lengkap PostgreSQL lokal (gabungan Script-11 +
 
 COMMIT;
 
--- =====================================================================
--- CATATAN PENGGUNAAN
--- =====================================================================
--- Admin pertama: daftar lewat register.php, lalu naikkan role-nya:
---   UPDATE users SET role = 'owner', id_cabang = NULL WHERE email = 'email_anda@contoh.com';
---   UPDATE users SET role = 'admin', id_cabang = 1    WHERE email = 'admin@contoh.com';
---
--- Reset total (HANYA untuk database lokal, menghapus SEMUA data):
 --   DROP SCHEMA public CASCADE; CREATE SCHEMA public;
