@@ -17,52 +17,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         admin_flash(!$branchId ? ($branchError ?: 'Cabang belum ditentukan.') : 'Form kedaluwarsa. Muat ulang halaman, lalu coba lagi.');
     } else {
         $action = (string) ($_POST['action'] ?? '');
-        if ($action === 'pay_fine') {
-            $rentalId = trim((string) ($_POST['id_sewa'] ?? ''));
-            if ($rentalId === '' || strlen($rentalId) > 30) {
-                admin_flash('Data denda tidak valid.');
-            } else {
-                try {
-                    $pdo->beginTransaction();
-                    $fineQuery = $pdo->prepare(
-                        "SELECT d.status_denda
-                           FROM denda d
-                           JOIN penyewaan s ON s.id_sewa = d.id_sewa
-                          WHERE d.id_sewa = :rental AND s.id_cabang = :branch
-                          FOR UPDATE OF d"
-                    );
-                    $fineQuery->execute(['rental' => $rentalId, 'branch' => $branchId]);
-                    $fine = $fineQuery->fetch();
-                    if (!$fine || $fine['status_denda'] !== 'belum_bayar') {
-                        throw new InvalidArgumentException('Denda tidak ditemukan atau sudah lunas.');
-                    }
-
-                    $paid = $pdo->prepare(
-                        "UPDATE denda
-                            SET status_denda = 'lunas', waktu_bayar = CURRENT_TIMESTAMP, id_operator_bayar = :operator
-                          WHERE id_sewa = :rental AND status_denda = 'belum_bayar'"
-                    );
-                    $paid->execute(['operator' => (int) $user['id_user'], 'rental' => $rentalId]);
-                    if ($paid->rowCount() !== 1) {
-                        throw new InvalidArgumentException('Status pembayaran denda sudah berubah. Muat ulang laporan.');
-                    }
-                    $pdo->commit();
-                    admin_flash('Pembayaran denda berhasil dicatat.');
-                    $redirectMonth = date('Y-m');
-                } catch (InvalidArgumentException $e) {
-                    if ($pdo->inTransaction()) {
-                        $pdo->rollBack();
-                    }
-                    admin_flash($e->getMessage());
-                } catch (PDOException $e) {
-                    if ($pdo->inTransaction()) {
-                        $pdo->rollBack();
-                    }
-                    error_log('Pencatatan pembayaran denda gagal: ' . $e->getMessage());
-                    admin_flash('Pembayaran denda gagal dicatat. Silakan coba kembali.');
-                }
-            }
-        } elseif ($action === 'create_expense') {
+        if ($action === 'create_expense') {
             $category = trim((string) ($_POST['kategori'] ?? ''));
             $amount = filter_var($_POST['jumlah_biaya'] ?? null, FILTER_VALIDATE_FLOAT);
             $description = trim((string) ($_POST['keterangan'] ?? ''));
@@ -118,7 +73,6 @@ $rentalIncome = [];
 $fineIncome = 0;
 $paidFinesCount = 0;
 $paidFines = [];
-$unpaidFines = [];
 $expensesTotal = 0;
 $expenses = [];
 if ($branchId) {
@@ -177,18 +131,6 @@ if ($branchId) {
     );
     $paidFineQuery->execute(['branch' => $branchId, 'start' => $startDate, 'end' => $endDate]);
     $paidFines = $paidFineQuery->fetchAll();
-
-    $unpaidFineQuery = $pdo->prepare(
-        "SELECT d.total_denda, d.keterlambatan_jam, d.id_sewa, d.created_at,
-                customer.nama AS nama_pelanggan
-           FROM denda d
-           JOIN penyewaan s ON s.id_sewa = d.id_sewa
-           JOIN users customer ON customer.id_user = s.id_user
-          WHERE s.id_cabang = :branch AND d.status_denda = 'belum_bayar'
-          ORDER BY d.created_at DESC, d.id_sewa DESC"
-    );
-    $unpaidFineQuery->execute(['branch' => $branchId]);
-    $unpaidFines = $unpaidFineQuery->fetchAll();
 
     $expenseQuery = $pdo->prepare(
         'SELECT COALESCE(SUM(jumlah_biaya), 0)
@@ -322,42 +264,6 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
                                 <td><?= (int) $fine['keterlambatan_jam'] ?> jam</td>
                                 <td><?= admin_escape($fine['pencatat_bayar'] ?: 'Tidak tercatat') ?></td>
                                 <td class="text-end"><?= admin_money($fine['total_denda']) ?></td>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
-        <?php endif; ?>
-    </div>
-</section>
-<section class="card border-0 shadow-sm rounded-4 mb-4">
-    <div class="card-body p-4">
-        <h2 class="h5 fw-bold mb-1">Denda belum dibayar</h2>
-        <p class="text-muted small mb-3">Denda baru masuk ke pendapatan setelah pembayaran benar-benar diterima dan dikonfirmasi.</p>
-        <?php if (!$unpaidFines): ?>
-            <p class="text-muted mb-0">Tidak ada denda yang menunggu pembayaran.</p>
-        <?php else: ?>
-            <div class="table-responsive">
-                <table class="table align-middle mb-0">
-                    <thead><tr><th>Tanggal dicatat</th><th>Kode sewa</th><th>Pelanggan</th><th>Keterlambatan</th><th class="text-end">Jumlah</th><th></th></tr></thead>
-                    <tbody>
-                        <?php foreach ($unpaidFines as $fine): ?>
-                            <tr>
-                                <td><?= admin_escape((new DateTimeImmutable($fine['created_at']))->format('d M Y')) ?></td>
-                                <td><?= admin_escape($fine['id_sewa']) ?></td>
-                                <td><?= admin_escape($fine['nama_pelanggan']) ?></td>
-                                <td><?= (int) $fine['keterlambatan_jam'] ?> jam</td>
-                                <td class="text-end"><?= admin_money($fine['total_denda']) ?></td>
-                                <td class="text-end">
-                                    <form method="post" class="d-inline" onsubmit="return confirm('Pastikan pembayaran denda sudah diterima. Tandai sebagai lunas?')">
-                                        <?= csrf_field() ?>
-                                        <input type="hidden" name="action" value="pay_fine">
-                                        <input type="hidden" name="branch_id" value="<?= $branchId ?>">
-                                        <input type="hidden" name="bulan" value="<?= admin_escape($month) ?>">
-                                        <input type="hidden" name="id_sewa" value="<?= admin_escape($fine['id_sewa']) ?>">
-                                        <button class="btn btn-sm btn-outline-success" type="submit">Konfirmasi lunas</button>
-                                    </form>
-                                </td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>

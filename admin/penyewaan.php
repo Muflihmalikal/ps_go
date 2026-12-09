@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/../config/sewa.php';
 
 $user = current_user();
 [$branches, $branchId, $branch, $branchError] = admin_branch_context($pdo, $user);
@@ -432,9 +433,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $pdo->beginTransaction();
             $rental = $pdo->prepare(
-                "SELECT s.*, p.denda_per_jam
+                "SELECT s.*
                  FROM penyewaan s
-                 JOIN paket_sewa p ON p.id_paket = s.id_paket
                  WHERE s.id_sewa = :id AND s.id_cabang = :branch FOR UPDATE OF s"
             );
             $rental->execute(['id' => $rentalId, 'branch' => $branchId]);
@@ -465,8 +465,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $now = new DateTimeImmutable('now');
                 $minutesLate = max(0, (int)floor(($now->getTimestamp() - $plannedReturn->getTimestamp()) / 60));
             }
-            $lateHours = $minutesLate <= 10 ? 0 : (int)ceil(($minutesLate - 10) / 60);
-            $rateDenda = (float)$booking['denda_per_jam'] > 0 ? (float)$booking['denda_per_jam'] : 10000;
+            $lateHours = $minutesLate <= DENDA_TOLERANSI_PENGEMBALIAN_MENIT
+                ? 0
+                : (int)ceil(($minutesLate - DENDA_TOLERANSI_PENGEMBALIAN_MENIT) / 60);
+            $rateDenda = DENDA_TARIF_PER_JAM;
 
             // Update status_sewa -> trigger otomatis mengubah penyewaan_unit.aktif = FALSE
             $finish = $pdo->prepare(
@@ -481,25 +483,80 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if ($lateHours > 0) {
                 $totalDenda = $lateHours * $rateDenda;
+                $finePaid = !empty($_POST['denda_dibayar']);
+                $fineStatus = $finePaid ? 'lunas' : 'belum_bayar';
+                $paidAtSql = $finePaid ? 'CURRENT_TIMESTAMP' : 'NULL';
+                $paidOperatorSql = $finePaid ? ':operator' : 'NULL';
                 $fine = $pdo->prepare(
-                    "INSERT INTO denda (id_sewa, keterlambatan_jam, total_denda, status_denda)
-                     VALUES (:id, :hours, :total, 'belum_bayar')
+                    "INSERT INTO denda
+                         (id_sewa, keterlambatan_jam, total_denda, status_denda, waktu_bayar, id_operator_bayar)
+                     VALUES (:id, :hours, :total, :status, $paidAtSql, $paidOperatorSql)
                      ON CONFLICT (id_sewa) DO UPDATE
                      SET keterlambatan_jam = EXCLUDED.keterlambatan_jam,
                          total_denda = EXCLUDED.total_denda,
-                         status_denda = 'belum_bayar',
-                         waktu_bayar = NULL,
-                         id_operator_bayar = NULL"
+                         status_denda = EXCLUDED.status_denda,
+                         waktu_bayar = EXCLUDED.waktu_bayar,
+                         id_operator_bayar = EXCLUDED.id_operator_bayar"
                 );
-                $fine->execute(['id' => $rentalId, 'hours' => $lateHours, 'total' => $totalDenda]);
+                $fineParams = [
+                    'id' => $rentalId,
+                    'hours' => $lateHours,
+                    'total' => $totalDenda,
+                    'status' => $fineStatus,
+                ];
+                if ($finePaid) {
+                    $fineParams['operator'] = (int)$user['id_user'];
+                }
+                $fine->execute($fineParams);
             }
 
             catat_audit($pdo, (int)$user['id_user'], 'terima_unit', $rentalId, [
                 'via' => $via, 'kondisi' => $condition, 'kode_dicocokkan' => $booking['tipe_layanan'] !== 'ditempat',
                 'terlambat_jam' => $lateHours,
+                'denda_dibayar' => $lateHours > 0 && !empty($_POST['denda_dibayar']),
             ]);
             $pdo->commit();
-            admin_flash('Check-Out berhasil.' . ($lateHours > 0 ? ' Denda keterlambatan: ' . $lateHours . ' jam (Rp ' . number_format($lateHours * $rateDenda, 0, ',', '.') . ').' : ''));
+            $fineMessage = '';
+            if ($lateHours > 0) {
+                $fineMessage = ' Denda keterlambatan: ' . $lateHours . ' jam (Rp ' . number_format($lateHours * $rateDenda, 0, ',', '.') . ').';
+                $fineMessage .= !empty($_POST['denda_dibayar'])
+                    ? ' Pembayaran denda sudah diterima dan dicatat lunas.'
+                    : ' Denda belum dibayar dan masuk daftar tunggakan.';
+            }
+            admin_flash('Check-Out berhasil.' . $fineMessage);
+
+            // 4a. KONFIRMASI PEMBAYARAN DENDA
+        } elseif ($action === 'pay_fine') {
+            if ($rentalId === '' || strlen($rentalId) > 30) {
+                throw new InvalidArgumentException('Data denda tidak valid.');
+            }
+
+            $pdo->beginTransaction();
+            $fineQuery = $pdo->prepare(
+                "SELECT d.status_denda
+                   FROM denda d
+                   JOIN penyewaan s ON s.id_sewa = d.id_sewa
+                  WHERE d.id_sewa = :rental AND s.id_cabang = :branch
+                  FOR UPDATE OF d"
+            );
+            $fineQuery->execute(['rental' => $rentalId, 'branch' => $branchId]);
+            $fine = $fineQuery->fetch();
+            if (!$fine || $fine['status_denda'] !== 'belum_bayar') {
+                throw new InvalidArgumentException('Denda tidak ditemukan atau sudah lunas.');
+            }
+
+            $paid = $pdo->prepare(
+                "UPDATE denda
+                    SET status_denda = 'lunas', waktu_bayar = CURRENT_TIMESTAMP, id_operator_bayar = :operator
+                  WHERE id_sewa = :rental AND status_denda = 'belum_bayar'"
+            );
+            $paid->execute(['operator' => (int)$user['id_user'], 'rental' => $rentalId]);
+            if ($paid->rowCount() !== 1) {
+                throw new InvalidArgumentException('Status pembayaran denda sudah berubah. Muat ulang halaman.');
+            }
+            catat_audit($pdo, (int)$user['id_user'], 'bayar_denda', $rentalId, ['sumber' => 'halaman_penyewaan']);
+            $pdo->commit();
+            admin_flash('Pembayaran denda berhasil dicatat lunas.');
 
             // 5. TOLAK PESANAN
         } elseif ($action === 'reject') {
@@ -572,6 +629,7 @@ if (!in_array($jenisFilter, $validJenis, true)) $jenisFilter = 'all';
 $rentals           = [];
 $customers         = [];
 $availablePackages = [];
+$unpaidFines       = [];
 $stats             = ['menunggu' => 0, 'aktif' => 0, 'telat' => 0, 'pendapatan' => 0, 'tunda' => 0];
 
 if ($branchId) {
@@ -588,6 +646,18 @@ if ($branchId) {
     );
     $summary->execute(['branch' => $branchId]);
     $stats = $summary->fetch();
+
+    $unpaidFineQuery = $pdo->prepare(
+        "SELECT d.total_denda, d.keterlambatan_jam, d.id_sewa, d.created_at,
+                customer.nama AS nama_pelanggan
+           FROM denda d
+           JOIN penyewaan s ON s.id_sewa = d.id_sewa
+           JOIN users customer ON customer.id_user = s.id_user
+          WHERE s.id_cabang = :branch AND d.status_denda = 'belum_bayar'
+          ORDER BY d.created_at DESC, d.id_sewa DESC"
+    );
+    $unpaidFineQuery->execute(['branch' => $branchId]);
+    $unpaidFines = $unpaidFineQuery->fetchAll();
 
     $filters = ['s.id_cabang = :branch'];
     $params  = ['branch' => $branchId];
@@ -622,7 +692,7 @@ if ($branchId) {
     $list = $pdo->prepare(
         "SELECT s.*,
                 u.nama AS nama_pelanggan, u.no_wa, u.is_walkin,
-                paket.nama_paket, paket.kategori, paket.denda_per_jam,
+                paket.nama_paket, paket.kategori,
                 pembayaran.status_bayar, pembayaran.metode_pembayaran, pembayaran.total_tagihan,
                 pembayaran.file_bukti, pembayaran.nama_pengirim, pembayaran.bank_asal, pembayaran.waktu_bayar,
                 delivery_info.alamat_tujuan, delivery_info.kecamatan, delivery_info.patokan, delivery_info.ongkir,
@@ -739,6 +809,43 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
             </div>
         </div>
     </div>
+
+    <section class="card border-0 shadow-sm rounded-4 mb-4">
+        <div class="card-body p-4">
+            <h2 class="h5 fw-bold mb-1">Denda belum dibayar <span class="badge text-bg-warning"><?= count($unpaidFines) ?></span></h2>
+            <p class="text-muted small mb-3">Denda masuk ke pendapatan setelah pembayaran diterima dan dicatat lunas.</p>
+            <?php if (!$unpaidFines): ?>
+                <p class="text-muted mb-0">Tidak ada denda yang menunggu pembayaran.</p>
+            <?php else: ?>
+                <div class="table-responsive">
+                    <table class="table align-middle mb-0">
+                        <thead>
+                            <tr><th>Tanggal dicatat</th><th>Kode sewa</th><th>Pelanggan</th><th>Keterlambatan</th><th class="text-end">Jumlah</th><th></th></tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($unpaidFines as $fine): ?>
+                                <tr>
+                                    <td><?= admin_escape((new DateTimeImmutable($fine['created_at']))->format('d M Y')) ?></td>
+                                    <td><?= admin_escape($fine['id_sewa']) ?></td>
+                                    <td><?= admin_escape($fine['nama_pelanggan']) ?></td>
+                                    <td><?= (int)$fine['keterlambatan_jam'] ?> jam</td>
+                                    <td class="text-end"><?= admin_money($fine['total_denda']) ?></td>
+                                    <td class="text-end">
+                                        <form method="post" class="d-inline" onsubmit="return confirm('Pastikan pembayaran denda sudah diterima. Tandai sebagai lunas?')">
+                                            <?= csrf_field() ?>
+                                            <input type="hidden" name="action" value="pay_fine">
+                                            <input type="hidden" name="id_sewa" value="<?= admin_escape($fine['id_sewa']) ?>">
+                                            <button class="btn btn-sm btn-outline-success" type="submit">Konfirmasi lunas</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
+        </div>
+    </section>
 
     <!-- TABLE CARD (Struktur dari penyewaan.html) -->
     <div class="card border-0 shadow-sm rounded-4">
@@ -904,6 +1011,9 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
                                     data-alamat="<?= admin_escape($alamatTampil) ?>"
                                     data-jam-awal="<?= admin_escape(admin_format_datetime($r['waktu_mulai'])) ?>"
                                     data-jam-habis="<?= admin_escape(admin_format_datetime($r['waktu_kembali_rencana'])) ?>"
+                                    data-kembali-timestamp="<?= (new DateTimeImmutable($r['waktu_kembali_rencana']))->getTimestamp() ?>"
+                                    data-denda-per-jam="<?= DENDA_TARIF_PER_JAM ?>"
+                                    data-toleransi-denda-menit="<?= DENDA_TOLERANSI_PENGEMBALIAN_MENIT ?>"
                                     data-durasi="<?= (int)$r['durasi'] . ($r['tipe_sewa'] === 'harian' ? ' Hari' : ' Jam') ?>"
                                     data-sewa="<?= admin_escape(admin_money($r['biaya_sewa'])) ?>"
                                     data-ongkir="<?= admin_escape(admin_money($ongkirVal)) ?>"
@@ -1215,6 +1325,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
                             <tr><td class="text-muted ps-0">Unit</td><td class="text-end fw-semibold" id="coUnit"></td></tr>
                             <tr><td class="text-muted ps-0">Serial</td><td class="text-end" id="coSerial"></td></tr>
                             <tr><td class="text-muted ps-0">Batas Kembali</td><td class="text-end" id="coRencana"></td></tr>
+                            <tr id="coFineRow" class="d-none"><td class="text-muted ps-0">Perkiraan denda</td><td class="text-end fw-semibold text-danger" id="coTotalDenda"></td></tr>
                         </table>
 
                         <div id="coKodeWrap" class="mb-3">
@@ -1243,7 +1354,12 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
                                 <label class="form-check-label" for="coCekJaminan"><strong id="coJenisJaminan">KTP/SIM</strong> asli sudah dikembalikan ke pelanggan</label>
                             </div>
                         </div>
-                        <small class="text-muted d-block mt-3">Sistem otomatis menghitung denda bila keterlambatan melewati toleransi 10 menit (kecuali sewa di tempat).</small>
+                        <div class="form-check mt-3">
+                            <input class="form-check-input" type="checkbox" name="denda_dibayar" value="1" id="coCekDenda">
+                            <label class="form-check-label" for="coCekDenda">Denda keterlambatan sudah dibayar pelanggan (jika ada)</label>
+                        </div>
+                        <small class="text-muted d-block mt-1">Centang hanya setelah pembayaran denda benar-benar diterima. Jika belum dibayar, biarkan kosong.</small>
+                        <small class="text-muted d-block mt-3">Denda berlaku setelah toleransi <?= (int)(DENDA_TOLERANSI_PENGEMBALIAN_MENIT / 60) ?> jam, sebesar <?= admin_money(DENDA_TARIF_PER_JAM) ?> per jam atau bagiannya (kecuali sewa di tempat).</small>
                     </div>
                     <div class="modal-footer border-0 pt-0">
                         <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
@@ -1712,6 +1828,25 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
             $('coSubmit').disabled = !(kodeOk && cekOk);
         }
 
+        function tampilkanEstimasiDenda(d) {
+            const lateMinutes = Math.max(0, Math.floor((Date.now() / 1000 - Number(d.kembaliTimestamp)) / 60));
+            const graceMinutes = Number(d.toleransiDendaMenit);
+            const lateHours = d.layanan === 'ditempat' || lateMinutes <= graceMinutes
+                ? 0
+                : Math.ceil((lateMinutes - graceMinutes) / 60);
+            const rate = Number(d.dendaPerJam);
+
+            if (lateHours === 0 || !Number.isFinite(rate)) {
+                $('coFineRow').classList.add('d-none');
+                $('coTotalDenda').textContent = '';
+                return;
+            }
+
+            const total = Math.round(lateHours * rate).toLocaleString('id-ID');
+            $('coTotalDenda').textContent = `Rp ${total} (${lateHours} jam)`;
+            $('coFineRow').classList.remove('d-none');
+        }
+
         function isiCheckout(tr) {
             const d = tr.dataset;
             const m = $('modalCheckout');
@@ -1732,6 +1867,8 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
             $('coKode').readOnly = false;
             $('coCekUnit').checked = false;
             $('coCekJaminan').checked = false;
+            $('coCekDenda').checked = false;
+            tampilkanEstimasiDenda(d);
             const adaJaminan = d.jaminanOk === '1';
             $('coCekJaminanWrap').classList.toggle('d-none', !adaJaminan);
             $('coCekJaminan').disabled = !adaJaminan;
