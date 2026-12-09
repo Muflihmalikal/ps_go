@@ -21,9 +21,9 @@
 | ----- | ----- |
 | **Auth & Security** | Registrasi pelanggan, login multi-role (Admin/Pelanggan), logout, proteksi session, dan CSRF protection. |
 | **Katalog & Unit** | Display status unit real-time (tersedia/disewa), filter jenis konsol (PS3, PS4, Playbox), dan toggle tarif (Weekday/Weekend). |
-| **Transaksi & Rental** | Booking unit, pemilihan durasi sewa (12/24 jam), kalkulasi harga otomatis, dan riwayat pesanan pelanggan. |
-| **Role Owner** | Mengelola seluruh cabang, pengguna staf, unit, penyewaan, pelanggan, pengeluaran, dan laporan keuangan. |
-| **Role Admin** | Menejemen unit dan penyewaan, pengeluaran, pelanggan, serta Operator pada cabang yang ditugaskan. |
+| **Transaksi & Rental** | Booking unit, pemilihan durasi sewa (12/24 jam), denda keterlambatan dengan toleransi 1 jam dan tarif tetap Rp10.000/jam, serta riwayat pesanan pelanggan. |
+| **Role Owner** | Mengelola seluruh cabang, pengguna staf, unit, penyewaan, pelanggan, dan laporan keuangan per cabang termasuk denda yang sudah dibayar. |
+| **Role Admin** | Mengelola unit, penyewaan, pelanggan, pengguna staf, dan laporan keuangan cabang yang ditugaskan. |
 | **Role Operator** | Mengelola proses penyewaan pada cabang yang ditugaskan. |
 | **Role Pelanggan** | Melihat katalog, membuat booking/pembayaran, memantau pesanan, dan mengelola profil. |
 
@@ -60,8 +60,8 @@ ps_go/
 │   ├── unit-ps.php       # Kelola unit fisik PlayStation (tambah, edit status)
 │   ├── pelanggan.php     # Verifikasi akun & statistik transaksi pelanggan
 │   ├── cabang.php        # Mengelola data dan status cabang (khusus Owner)
-│   ├── pengeluaran.php   # Catat dan pantau pengeluaran cabang
-│   └── laporan.php       # Laporan pendapatan/pengeluaran khusus owner
+│   ├── pengeluaran.php   # Jalur lama yang mengarahkan ke laporan keuangan
+│   └── laporan.php       # Laporan pendapatan sewa dan pengeluaran per cabang
 │
 ├── assets/               # ASET STATIS FRONTEND
 │   ├── css/              # File stylesheet kustom
@@ -72,8 +72,8 @@ ps_go/
 │   ├── koneksi.php       # Inisialisasi koneksi Database PostgreSQL via PDO
 │   └── security.php      # Fungsi keamanan (Token CSRF, Sanitasi Input, Encrypt ID)
 │
-├── database/             # DOKUMENTASI DATABASE
-│   └── schema.sql        # File DDL/Skema tabel database PostgreSQL & data awal
+├── database/             # SKEMA DAN MIGRASI DATABASE
+│   └── migrations/       # Migrasi SQL PostgreSQL berurutan
 │
 ├── includes/             # TEMPLATE LAYOUT & MIDDLEWARE
 │   ├── auth.php          # Helper autentikasi (require_login, require_role, user_home_path)
@@ -122,8 +122,8 @@ ps_go/
 * **`penyewaan.php`**: Memproses sewa di tempat, verifikasi atau penolakan booking, tahap pengantaran/serah-terima, check-out, pengembalian stok, dan denda keterlambatan.
 * **`pelanggan.php`**: Verifikasi akun pelanggan dan pemantauan jumlah serta nilai transaksi per pelanggan.
 * **`cabang.php`**: Menambah dan mengubah data cabang, serta mengaktifkan atau menonaktifkan cabang tanpa menghapus riwayat transaksinya.
-* **`pengeluaran.php`**: Mencatat pengeluaran operasional dan menampilkan catatan bulan berjalan untuk cabang.
-* **`laporan.php`**: Laporan pendapatan lunas, pengeluaran, dan selisih bulanan khusus owner.
+* **`pengeluaran.php`**: Mengarahkan pengguna ke laporan keuangan untuk pencatatan dan rincian pengeluaran.
+* **`laporan.php`**: Menampilkan pendapatan sewa dan denda yang lunas, denda tertunggak, pengeluaran, serta pendapatan bersih per cabang; Owner dapat memilih cabang, sedangkan Admin hanya melihat cabangnya sendiri.
 * **`_common.php`**: Menyediakan layout admin bersama, pembatasan data berdasarkan cabang, dan utilitas tampilan.
 
 #### 6. Folder `pelanggan/`
@@ -160,10 +160,16 @@ DB_PASSWORD=password_postgres_anda
 ```
 
 ### 2. Impor Skema Database
-Buat database bernama `db_rental` pada PostgreSQL (via pgAdmin / DBeaver / psql), lalu impor skema dari folder `database/schema.sql`:
+Buat database bernama `db_rental` pada PostgreSQL (via pgAdmin / DBeaver / psql), lalu jalankan migrasi berurutan:
 ```bash
-psql -U postgres -d db_rental -f database/schema.sql
+psql -U postgres -d db_rental -f database/migrations/001_schema_awal.sql
+psql -U postgres -d db_rental -f database/migrations/002_alokasi_unit.sql
+psql -U postgres -d db_rental -f database/migrations/003_notifikasi.sql
+psql -U postgres -d db_rental -f database/migrations/004_hargatempat.sql
+psql -U postgres -d db_rental -f database/migrations/004_pembayaran_denda.sql
+psql -U postgres -d db_rental -f database/migrations/005_tarif_denda_tetap.sql
 ```
+Untuk database yang sudah memakai skema sebelumnya, jalankan `004_hargatempat.sql` untuk Google Login dan tarif sewa di tempat, `004_pembayaran_denda.sql` untuk pencatatan pembayaran denda, dan `005_tarif_denda_tetap.sql` untuk menyamakan tarif denda semua paket.
 
 ### 3. Aktifkan Ekstensi PostgreSQL pada PHP
 Pastikan baris berikut pada `php.ini` tidak diawali tanda titik koma (`;`):

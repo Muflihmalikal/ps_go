@@ -143,7 +143,8 @@ function notif_dari_pesanan(array $r, DateTimeImmutable $sekarang): array
     }
     if ($berjalan && $rencana && $sekarang >= $rencana) {
         $tambah('terlambat', 'bahaya', 'bi-exclamation-triangle-fill', 'Waktu sewa sudah habis',
-            'Segera kembalikan ' . $paket . '. Keterlambatan dikenai denda sesuai ketentuan.', $rencana, $urlPesanan);
+            'Segera kembalikan ' . $paket . '. Toleransi ' . (int)(DENDA_TOLERANSI_PENGEMBALIAN_MENIT / 60) .
+            ' jam, lalu denda ' . notif_rp(DENDA_TARIF_PER_JAM) . ' per jam atau bagiannya.', $rencana, $urlPesanan);
     }
 
     // --- selesai, denda, batal ---

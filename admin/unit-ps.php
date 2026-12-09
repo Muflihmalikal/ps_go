@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/../config/sewa.php';
 require_role(['owner', 'admin']);
 
 $user = current_user();
@@ -28,10 +29,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $override    = ($_POST['override_status'] ?? 'auto') === 'Maintenance' ? 'Maintenance' : 'auto';
 
             $prices = [];
-            foreach (['harga_wk_12h', 'harga_wk_24h', 'harga_wn_12h', 'harga_wn_24h', 'denda_per_jam'] as $field) {
+            foreach (['harga_wk_12h', 'harga_wk_24h', 'harga_wn_12h', 'harga_wn_24h'] as $field) {
                 $val = filter_var($_POST[$field] ?? 0, FILTER_VALIDATE_FLOAT);
                 if ($val === false || $val < 0 || $val > 99999999) {
-                    throw new InvalidArgumentException('Tarif dan denda harus berupa angka yang tidak negatif.');
+                    throw new InvalidArgumentException('Tarif harus berupa angka yang tidak negatif.');
                 }
                 $prices[$field] = $val;
             }
@@ -126,7 +127,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'wk24'        => $prices['harga_wk_24h'],
                     'wn12'        => $prices['harga_wn_12h'],
                     'wn24'        => $prices['harga_wn_24h'],
-                    'denda'       => $prices['denda_per_jam'],
+                    'denda'       => DENDA_TARIF_PER_JAM,
                     'override'    => $override,
                     'id'          => $packageId,
                     'branch'      => $branchId,
@@ -152,7 +153,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'wk24'        => $prices['harga_wk_24h'],
                     'wn12'        => $prices['harga_wn_12h'],
                     'wn24'        => $prices['harga_wn_24h'],
-                    'denda'       => $prices['denda_per_jam'],
+                    'denda'       => DENDA_TARIF_PER_JAM,
                     'override'    => $override,
                 ]);
                 $packageId = (int)$save->fetchColumn();
@@ -558,7 +559,6 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                                     data-wk24="<?= (float)$pkg['harga_wk_24h'] ?>"
                                     data-wn12="<?= (float)$pkg['harga_wn_12h'] ?>"
                                     data-wn24="<?= (float)$pkg['harga_wn_24h'] ?>"
-                                    data-denda="<?= (float)$pkg['denda_per_jam'] ?>"
                                     data-override="<?= admin_escape($pkg['override_status']) ?>"
                                     data-status-filter="<?= $rowStatus ?>"
                                     data-komponen="<?= admin_escape($pkg['komponen_json']) ?>"
@@ -729,18 +729,14 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                             <!-- BAGIAN UNIT FISIK (Untuk Kategori Non-Combo) -->
                             <div class="col-12" id="secNonCombo">
                                 <div class="row g-3">
-                                    <div class="col-md-4">
+                                    <div class="col-md-6">
                                         <label class="form-label fw-bold small text-muted" for="uStokTambah" id="lblStokTambah">Jumlah Unit Awal</label>
                                         <input type="number" class="form-control" id="uStokTambah" name="stok_tambah" min="1" max="50" value="1">
                                         <small class="text-muted">Otomatis dibuatkan barcode unik.</small>
                                     </div>
-                                    <div class="col-md-4">
+                                    <div class="col-md-6">
                                         <label class="form-label fw-bold small text-muted" for="uRuang">Nama Ruang / Prefix Unit</label>
                                         <input type="text" class="form-control" id="uRuang" name="nama_ruang" maxlength="80" value="Ruang">
-                                    </div>
-                                    <div class="col-md-4">
-                                        <label class="form-label fw-bold small text-muted" for="uDenda">Denda Terlambat / Jam (Rp)</label>
-                                        <input type="number" class="form-control" id="uDenda" name="denda_per_jam" min="0" step="1000" value="10000" required>
                                     </div>
                                 </div>
                             </div>
@@ -758,10 +754,12 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                                         </button>
                                     </div>
                                     <div id="daftarKomponenCombo" class="d-flex flex-column gap-2"></div>
-                                    <div class="mt-3 col-md-5">
-                                        <label class="form-label fw-bold small text-muted" for="uDendaCombo">Denda Terlambat / Jam (Rp)</label>
-                                        <input type="number" class="form-control form-control-sm" id="uDendaCombo" min="0" step="1000" value="15000">
-                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-12">
+                                <div class="alert alert-light border mb-0">
+                                    Denda keterlambatan berlaku untuk semua paket: toleransi <?= (int)(DENDA_TOLERANSI_PENGEMBALIAN_MENIT / 60) ?> jam, lalu <?= admin_money(DENDA_TARIF_PER_JAM) ?> per jam atau bagiannya.
                                 </div>
                             </div>
 
@@ -973,8 +971,6 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         const secNonCombo = document.getElementById('secNonCombo');
         const secCombo = document.getElementById('secCombo');
         const inpStokTambah = document.getElementById('uStokTambah');
-        const inpDenda = document.getElementById('uDenda');
-        const inpDendaCombo = document.getElementById('uDendaCombo');
         const daftarKompEl = document.getElementById('daftarKomponenCombo');
 
         function addKomponenRow(selectedId = '', qty = 1) {
@@ -1027,14 +1023,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
             secNonCombo.classList.toggle('d-none', isCombo);
             inpStokTambah.required = !isCombo && document.getElementById('unitIdInput').value === '0';
 
-            if (isCombo) {
-                inpDenda.removeAttribute('name');
-                inpDendaCombo.setAttribute('name', 'denda_per_jam');
-                if (daftarKompEl.children.length === 0) addKomponenRow();
-            } else {
-                inpDendaCombo.removeAttribute('name');
-                inpDenda.setAttribute('name', 'denda_per_jam');
-            }
+            if (isCombo && daftarKompEl.children.length === 0) addKomponenRow();
         }
         selKategori?.addEventListener('change', toggleCategorySection);
 
@@ -1066,8 +1055,6 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                 document.getElementById('uWk24').value = tr.dataset.wk24;
                 document.getElementById('uWn12').value = tr.dataset.wn12;
                 document.getElementById('uWn24').value = tr.dataset.wn24;
-                inpDenda.value = tr.dataset.denda;
-                inpDendaCombo.value = tr.dataset.denda;
                 document.getElementById('uStatus').value = tr.dataset.override;
 
                 document.getElementById('lblStokTambah').textContent = 'Tambah Unit Baru (Opsional)';
