@@ -310,6 +310,12 @@ $bisaPesan = $tarifSiap && $paketSiap;
                         Selesaikan pembayaran di langkah berikutnya sebelum waktu habis. Harga final dihitung sistem.</small>
                 </div>
 
+                <div class="alert alert-warning border-0 d-flex gap-2" role="note">
+                    <i class="bi bi-clock-history"></i>
+                    <small>Toleransi keterlambatan pengembalian <?= (int)(DENDA_TOLERANSI_PENGEMBALIAN_MENIT / 60) ?> jam.
+                        Setelah itu, denda <?= e($rp(DENDA_TARIF_PER_JAM)) ?> per jam atau bagiannya.</small>
+                </div>
+
                 <button type="submit" id="btnSubmit" class="btn btn-primary w-100 py-2 fw-semibold" <?= $bisaPesan ? '' : 'disabled' ?>>
                     Pesan &amp; Lanjut ke Pembayaran
                 </button>

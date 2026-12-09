@@ -24,6 +24,10 @@ const SEWA_TOLERANSI_MENIT   = 15;    // toleransi jam mulai yang "baru saja lew
 const SEWA_BATAS_BAYAR_MENIT = 60;    // unit ditahan 60 menit untuk transfer/QRIS
 const SEWA_MAKS_BELUM_BAYAR  = 2;     // maksimal pesanan belum dibayar per pelanggan
 
+// Denda pengembalian terlambat berlaku sama untuk semua paket.
+const DENDA_TOLERANSI_PENGEMBALIAN_MENIT = 60;
+const DENDA_TARIF_PER_JAM = 10000;
+
 // Bayar di toko (COD): pesanan dibatalkan otomatis bila pelanggan tidak datang
 // dalam sekian menit setelah jam mulai sewa.
 const SEWA_TOLERANSI_COD_MENIT = 60;

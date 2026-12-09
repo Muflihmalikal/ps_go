@@ -78,7 +78,7 @@ CREATE TABLE paket_sewa (
     harga_wk_24h     NUMERIC(12,2) NOT NULL DEFAULT 0,
     harga_wn_12h     NUMERIC(12,2) NOT NULL DEFAULT 0,
     harga_wn_24h     NUMERIC(12,2) NOT NULL DEFAULT 0,
-    denda_per_jam    NUMERIC(12,2) NOT NULL DEFAULT 0,
+    denda_per_jam    NUMERIC(12,2) NOT NULL DEFAULT 10000, -- tarif tetap denda keterlambatan
     override_status  VARCHAR(20)  NOT NULL DEFAULT 'auto',
     is_active        BOOLEAN NOT NULL DEFAULT TRUE,
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -298,9 +298,11 @@ CREATE TABLE denda (
     id_denda           SERIAL PRIMARY KEY,
     id_sewa            VARCHAR(30) NOT NULL UNIQUE
                        REFERENCES penyewaan (id_sewa) ON UPDATE CASCADE ON DELETE RESTRICT,
+    id_operator_bayar  INT REFERENCES users (id_user) ON UPDATE CASCADE ON DELETE SET NULL,
     keterlambatan_jam  INT NOT NULL DEFAULT 0,
     total_denda        NUMERIC(12,2) NOT NULL DEFAULT 0,
     status_denda       VARCHAR(20) NOT NULL DEFAULT 'belum_bayar',
+    waktu_bayar        TIMESTAMPTZ,
     created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ck_denda_status CHECK (status_denda IN ('belum_bayar', 'lunas')),
     CONSTRAINT ck_denda_angka  CHECK (keterlambatan_jam >= 0 AND total_denda >= 0)

@@ -341,7 +341,7 @@ include __DIR__ . '/../includes/header.php';
                 <span>Berakhir: <?= e($tgl($r['waktu_kembali_rencana'])) ?></span>
               </div>
               <?php if ($telat): ?>
-                <div class="small text-danger fw-semibold mt-2">Segera kembalikan unit. Keterlambatan dikenai denda sesuai ketentuan.</div>
+                <div class="small text-danger fw-semibold mt-2">Segera kembalikan unit. Toleransi <?= (int)(DENDA_TOLERANSI_PENGEMBALIAN_MENIT / 60) ?> jam, lalu denda <?= e($rp(DENDA_TARIF_PER_JAM)) ?> per jam atau bagiannya.</div>
               <?php endif; ?>
             </div>
           <?php elseif ($st === 'siap'): ?>

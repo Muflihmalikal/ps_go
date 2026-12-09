@@ -37,13 +37,6 @@ admin_page_header('Dashboard ' . ucfirst($user['role']), 'dashboard', $branch, $
             </a>
         </div>
         <div class="col-sm-6 col-xl-4">
-            <a href="pengeluaran.php<?= $branchId ? admin_branch_query($branchId) : '' ?>" class="card card-body h-100 text-decoration-none shadow-sm">
-                <span class="fs-2 text-primary"><i class="bi bi-wallet2"></i></span>
-                <h2 class="h5 text-dark mt-3">Pengeluaran</h2>
-                <span class="text-muted">Catat biaya operasional cabang.</span>
-            </a>
-        </div>
-        <div class="col-sm-6 col-xl-4">
             <a href="pengguna.php<?= $branchId ? admin_branch_query($branchId) : '' ?>" class="card card-body h-100 text-decoration-none shadow-sm">
                 <span class="fs-2 text-primary"><i class="bi bi-person-badge"></i></span>
                 <h2 class="h5 text-dark mt-3">Pengguna Staf</h2>
@@ -51,12 +44,12 @@ admin_page_header('Dashboard ' . ucfirst($user['role']), 'dashboard', $branch, $
             </a>
         </div>
     <?php endif; ?>
-    <?php if (($user['role'] ?? '') === 'owner'): ?>
+    <?php if (in_array(($user['role'] ?? ''), ['owner', 'admin'], true)): ?>
         <div class="col-sm-6 col-xl-4">
             <a href="laporan.php<?= $branchId ? admin_branch_query($branchId) : '' ?>" class="card card-body h-100 text-decoration-none shadow-sm">
                 <span class="fs-2 text-primary"><i class="bi bi-graph-up"></i></span>
                 <h2 class="h5 text-dark mt-3">Laporan Keuangan</h2>
-                <span class="text-muted">Lihat pendapatan, pengeluaran, dan saldo bersih.</span>
+                <span class="text-muted">Lihat pendapatan sewa, pengeluaran, dan saldo bersih cabang.</span>
             </a>
         </div>
     <?php endif; ?>

@@ -487,7 +487,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                      ON CONFLICT (id_sewa) DO UPDATE
                      SET keterlambatan_jam = EXCLUDED.keterlambatan_jam,
                          total_denda = EXCLUDED.total_denda,
-                         status_denda = 'belum_bayar'"
+                         status_denda = 'belum_bayar',
+                         waktu_bayar = NULL,
+                         id_operator_bayar = NULL"
                 );
                 $fine->execute(['id' => $rentalId, 'hours' => $lateHours, 'total' => $totalDenda]);
             }
