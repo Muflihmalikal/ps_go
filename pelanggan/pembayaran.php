@@ -17,7 +17,7 @@ if ($kode === false || !preg_match('/^P2B-\d{8}-\d{4,}$/', (string)$kode)) {
 $pdo->query('SELECT batalkan_pesanan_kedaluwarsa()')->fetchColumn();
 
 $stmt = $pdo->prepare(
-    "SELECT s.id_sewa, s.id_cabang, s.tipe_sewa, s.durasi, s.jenis_tarif,
+    "SELECT s.id_sewa, s.id_cabang, s.tipe_layanan, s.tipe_sewa, s.durasi, s.jenis_tarif,
             s.waktu_mulai, s.waktu_kembali_rencana, s.total_biaya,
             s.status_sewa, s.alasan_penolakan, s.batas_bayar,
             GREATEST(0, EXTRACT(EPOCH FROM (s.batas_bayar - now())))::int AS sisa_detik,
@@ -60,7 +60,7 @@ $old   = is_array($_SESSION['old_bayar'] ?? null) ? $_SESSION['old_bayar'] : [];
 unset($_SESSION['info_bayar'], $_SESSION['error_bayar'], $_SESSION['old_bayar']);
 
 $statusSewa  = (string)$o['status_sewa'];
-$statusBayar = $o['status_bayar'];                       
+$statusBayar = $o['status_bayar'];
 if (in_array($statusSewa, ['ditolak', 'dibatalkan'], true)) {
     $tampilan = 'batal';
 } elseif ($statusBayar === 'lunas' || $statusSewa !== 'menunggu') {
@@ -68,21 +68,25 @@ if (in_array($statusSewa, ['ditolak', 'dibatalkan'], true)) {
 } elseif ($statusBayar === 'menunggu_verifikasi') {
     $tampilan = 'verifikasi';
 } else {
-    $tampilan = 'bayar';                                 
+    $tampilan = 'bayar';
 }
 
 $nominal = (int)round((float)$o['total_biaya']);
 $sisaDetik = $o['sisa_detik'] !== null ? (int)$o['sisa_detik'] : null;
+$isDelivery = ($o['tipe_layanan'] ?? '') === 'delivery';
 
 $tersedia = [
     'transfer' => !empty($rekeningTransfer),
     'qris'     => $qris !== null,
-    'cod'      => true,
+    'cod'      => !$isDelivery,
 ];
 $metodeAwal = (string)($old['metode'] ?? ($o['metode_pembayaran'] ?? ''));
 if (!isset($tersedia[$metodeAwal]) || !$tersedia[$metodeAwal]) {
-    $metodeAwal = $tersedia['transfer'] ? 'transfer' : ($tersedia['qris'] ? 'qris' : 'cod');
+    $metodeAwal = $tersedia['transfer'] ? 'transfer' : ($tersedia['qris'] ? 'qris' : ($tersedia['cod'] ? 'cod' : ''));
 }
+$adaMetodeBayar = $metodeAwal !== '';
+$colMetode = $tersedia['cod'] ? 'col-md-4' : 'col-md-6';
+
 $namaAwal = (string)($old['nama_pengirim'] ?? ($o['nama_pengirim'] ?? ''));
 $bankAwal = (string)($old['bank_asal'] ?? ($o['bank_asal'] ?? ''));
 
@@ -179,28 +183,30 @@ if ($qris !== null) {
 
                     <?php if (!$tersedia['transfer'] && !$tersedia['qris']): ?>
                         <div class="alert alert-info small border-0">
-                            Pembayaran transfer dan QRIS belum diaktifkan oleh toko. Silakan pilih bayar di toko.
+                            <?= $isDelivery
+                                ? 'Pembayaran transfer dan QRIS belum diaktifkan oleh toko. Hubungi pengelola untuk memproses pesanan antar ke rumah.'
+                                : 'Pembayaran transfer dan QRIS belum diaktifkan oleh toko. Silakan pilih bayar di toko.' ?>
                         </div>
                     <?php endif; ?>
 
                     <div class="row g-3">
-                        <div class="col-md-4">
+                        <div class="<?= $colMetode ?>">
                             <input type="radio" class="btn-check" name="metode" id="mTransfer" value="transfer"
                                 <?= $metodeAwal === 'transfer' ? 'checked' : '' ?> <?= $tersedia['transfer'] ? '' : 'disabled' ?>>
                             <label class="btn btn-outline-primary w-100 text-start p-3" for="mTransfer">
                                 <i class="bi bi-bank fs-5 d-block mb-1"></i><span class="fw-semibold">Transfer Bank</span>
                             </label>
                         </div>
-                        <div class="col-md-4">
+                        <div class="<?= $colMetode ?>">
                             <input type="radio" class="btn-check" name="metode" id="mQris" value="qris"
                                 <?= $metodeAwal === 'qris' ? 'checked' : '' ?> <?= $tersedia['qris'] ? '' : 'disabled' ?>>
                             <label class="btn btn-outline-primary w-100 text-start p-3" for="mQris">
                                 <i class="bi bi-qr-code fs-5 d-block mb-1"></i><span class="fw-semibold">QRIS</span>
                             </label>
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-4 <?= $tersedia['cod'] ? '' : 'd-none' ?>">
                             <input type="radio" class="btn-check" name="metode" id="mCod" value="cod"
-                                <?= $metodeAwal === 'cod' ? 'checked' : '' ?>>
+                                <?= $metodeAwal === 'cod' ? 'checked' : '' ?> <?= $tersedia['cod'] ? '' : 'disabled' ?>>
                             <label class="btn btn-outline-primary w-100 text-start p-3" for="mCod">
                                 <i class="bi bi-cash-coin fs-5 d-block mb-1"></i><span class="fw-semibold">Bayar di Toko</span>
                             </label>
@@ -262,7 +268,7 @@ if ($qris !== null) {
                     </div>
                 </div>
 
-                <div class="card border-0 shadow-sm rounded-4 p-3 p-md-4 mb-4 <?= $metodeAwal === 'cod' ? '' : 'd-none' ?>" id="panelCod">
+                <div class="card border-0 shadow-sm rounded-4 p-3 p-md-4 mb-4 <?= ($tersedia['cod'] && $metodeAwal === 'cod') ? '' : 'd-none' ?>" id="panelCod">
                     <h6 class="fw-bold mb-3"><i class="bi bi-cash-coin me-2 text-primary"></i>Bayar di Toko</h6>
                     <ul class="small mb-0 ps-3">
                         <li class="mb-1">Bayar tunai <b><?= e($rp($nominal)) ?></b> di toko saat mengambil unit.</li>
@@ -272,7 +278,7 @@ if ($qris !== null) {
                     </ul>
                 </div>
 
-                <div class="card border-0 shadow-sm rounded-4 p-3 p-md-4 mb-4 <?= $metodeAwal === 'cod' ? 'd-none' : '' ?>" id="blokBukti">
+                <div class="card border-0 shadow-sm rounded-4 p-3 p-md-4 mb-4 <?= (!$adaMetodeBayar || $metodeAwal === 'cod') ? 'd-none' : '' ?>" id="blokBukti">
                     <h6 class="fw-bold mb-3"><i class="bi bi-receipt-cutoff me-2 text-primary"></i>Kirim Bukti Pembayaran</h6>
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
@@ -297,7 +303,7 @@ if ($qris !== null) {
                 </div>
 
                 <div class="alert alert-danger small d-none" id="errBayarKlien" role="alert"></div>
-                <button type="submit" class="btn btn-primary btn-lg w-100 rounded-pill fw-semibold mb-4" id="btnBayar">
+                <button type="submit" class="btn btn-primary btn-lg w-100 rounded-pill fw-semibold mb-4" id="btnBayar" <?= $adaMetodeBayar ? '' : 'disabled' ?>>
                     <?= $metodeAwal === 'cod' ? 'Konfirmasi Bayar di Toko' : 'Kirim Bukti Pembayaran' ?>
                 </button>
             </div>
@@ -319,7 +325,10 @@ if ($qris !== null) {
                     <div class="d-flex justify-content-between mb-2"><span class="text-muted">Durasi</span><span class="fw-semibold"><?= e($durasiTeks) ?></span></div>
                     <div class="d-flex justify-content-between mb-2"><span class="text-muted">Mulai</span><span class="fw-semibold text-end"><?= e($tgl($o['waktu_mulai'])) ?></span></div>
                     <div class="d-flex justify-content-between mb-2"><span class="text-muted">Kembali</span><span class="fw-semibold text-end"><?= e($tgl($o['waktu_kembali_rencana'])) ?></span></div>
-                    <div class="d-flex justify-content-between mb-3 pb-3 border-bottom"><span class="text-muted">Penerimaan</span><span class="fw-semibold text-end">Ambil di <?= e($o['nama_cabang']) ?></span></div>
+                    <div class="d-flex justify-content-between mb-3 pb-3 border-bottom">
+                        <span class="text-muted">Penerimaan</span>
+                        <span class="fw-semibold text-end"><?= $isDelivery ? 'Antar ke Rumah' : 'Ambil di ' . e($o['nama_cabang']) ?></span>
+                    </div>
                     <div class="d-flex justify-content-between align-items-center">
                         <span class="fw-bold fs-5">Total Bayar</span>
                         <span class="fw-bold fs-5 text-primary"><?= e($rp($nominal)) ?></span>
@@ -374,7 +383,11 @@ if ($qris !== null) {
                 <?php if ($tampilan === 'verifikasi'): ?>
                     <p class="small text-muted">Unit tetap ditahan untuk Anda selama proses verifikasi. Bila bukti ditolak, Anda bisa mengirim ulang dari halaman ini.</p>
                 <?php elseif ($tampilan === 'lunas'): ?>
-                    <p class="small text-muted">Datang ke <?= e($o['nama_cabang']) ?> (<?= e($o['alamat']) ?>) pada jadwal mulai sewa dan bawa jaminan asli (KTP / SIM).</p>
+                    <?php if ($isDelivery): ?>
+                        <p class="small text-muted">Pesanan Anda akan diantar oleh kurir <?= e($o['nama_cabang']) ?> sesuai jadwal mulai sewa. Siapkan jaminan asli (KTP / SIM) saat unit diserahkan.</p>
+                    <?php else: ?>
+                        <p class="small text-muted">Datang ke <?= e($o['nama_cabang']) ?> (<?= e($o['alamat']) ?>) pada jadwal mulai sewa dan bawa jaminan asli (KTP / SIM).</p>
+                    <?php endif; ?>
                 <?php endif; ?>
 
                 <div class="d-flex gap-2 flex-wrap">
