@@ -49,6 +49,17 @@ $jumlahKategori = array_count_values(array_column($katalog, 'kategori'));
 ?>
 
 <div class="app-card">
+  <?php if (is_logged_in() && (current_user()['role'] ?? '') === 'pelanggan' && !empty($_SESSION['lengkapi_no_wa'])): ?>
+  <div class="alert alert-warning d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2 mb-4 rounded-3" role="alert">
+    <div class="small">
+      <i class="bi bi-whatsapp me-1"></i>
+      <strong>Lengkapi profil Anda:</strong> Tambahkan nomor WhatsApp agar Anda bisa langsung menyewa unit.
+    </div>
+    <a href="pelanggan/profil.php?lengkapi=wa" class="btn btn-warning btn-sm fw-semibold rounded-pill px-3 text-nowrap">
+      Isi Nomor WA
+    </a>
+  </div>
+<?php endif; ?>
 <?php if (!$cabangDipilih): ?>
   <div class="cabang-kosong">
     <i class="bi bi-geo-alt-fill" aria-hidden="true"></i>

@@ -39,6 +39,15 @@ $stmt = $pdo->prepare('SELECT nama, no_wa FROM users WHERE id_user = :id');
 $stmt->execute(['id' => $idUser]);
 $akun = $stmt->fetch() ?: ['nama' => '', 'no_wa' => ''];
 
+if (trim((string) ($akun['no_wa'] ?? '')) === '') {
+    $_SESSION['lengkapi_no_wa'] = true;
+    $_SESSION['error_profil']   = 'Lengkapi nomor WhatsApp Anda terlebih dahulu sebelum melakukan penyewaan.';
+    $tarifParam = in_array($_GET['tarif'] ?? '', ['weekday', 'weekend'], true) ? '&tarif=' . $_GET['tarif'] : '';
+    $_SESSION['kembali_sewa']   = 'form_sewa.php?id_paket=' . rawurlencode($tokenPaket) . $tarifParam;
+    header('Location: profil.php?lengkapi=wa');
+    exit;
+}
+
 $error = (string)($_SESSION['error_sewa'] ?? '');
 $old   = is_array($_SESSION['old_sewa'] ?? null) ? $_SESSION['old_sewa'] : [];
 unset($_SESSION['error_sewa'], $_SESSION['old_sewa']);

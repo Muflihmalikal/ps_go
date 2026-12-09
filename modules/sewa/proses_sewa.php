@@ -1,51 +1,7 @@
 <?php
 
-/**
- * modules/sewa/proses_sewa.php
- * TAHAP 1 alur sewa: membuat pesanan dan MENAHAN unit.
- * Tahap berikutnya (file terpisah): proses_bayar.php -> upload bukti bayar.
- *
- * KONTRAK FORM (form_sewa.php harus mengirim POST dengan field berikut):
- *   csrf_token     <?= csrf_field() ?>
- *   id_paket       token terenkripsi dari URL (?id_paket=...), kirim apa adanya
- *   tipe_sewa      'harian' | 'jam'
- *   durasi         angka. harian = jumlah hari; jam = kelipatan 12 (12, 24, 36, ...)
- *   mulai          format datetime-local, contoh 2026-11-05T10:00
- *   metode_terima  'ambil' | 'antar'
- *
- * Khusus metode_terima = 'antar' (wajib):
- *   alamat_antar   nama jalan, nomor rumah, RT/RW (min. 10 karakter)
- *   kecamatan      kecamatan / kelurahan (min. 3 karakter)
- *   patokan        opsional
- *   jenis_jaminan  'KTP' | 'SIM'  (hanya jenisnya; tidak ada foto/salinan yang diunggah,
- *                  jaminan asli diserahkan langsung ke kurir saat unit tiba)
- *
- * Penyimpanan data pengantaran (sesuai PDM):
- *   penyewaan.tipe_layanan    'delivery'
- *   penyewaan.jenis_jaminan   KTP | SIM   (NULL untuk ambil di toko)
- *   penyewaan.total_biaya     biaya_sewa + ongkir
- *   delivery_info             alamat_tujuan, kecamatan, patokan, ongkir (1 baris per pesanan antar)
- *
- * Field lain (total, ongkir, harga, nama, hp, dst.) DIABAIKAN: harga dan ongkir dihitung
- * server, nama dan nomor HP diambil dari akun.
- *
- * Hasil:
- *   sukses -> redirect ke pelanggan/pembayaran.php?kode=<kode terenkripsi>
- *   gagal  -> redirect ke form_sewa.php; pesan di $_SESSION['error_sewa'],
- *             isian lama di $_SESSION['old_sewa'] (form wajib membaca lalu unset).
- *
- * Paket combo: satu pesanan menahan SEMUA unit komponennya (mis. 1 PS4 + 1 TV),
- * diambil dari stok yang sama dengan sewa satuan (tabel penyewaan_unit).
- *
- * Lapis pengaman jadwal:
- *   1. kunci baris paket (paket yang dipesan + komponennya, urutan id naik)
- *   2. pencarian unit kosong pada rentang waktu itu (fungsi unit_kosong)
- *   3. batas pesanan yang belum lunas/diverifikasi per pelanggan
- *   4. exclusion constraint di database (migrasi 002), pengaman terakhir
- */
-
 require_once __DIR__ . '/../../config/koneksi.php';
-require_once __DIR__ . '/../../config/sewa.php';   // juga mendefinisikan class SewaGagal
+require_once __DIR__ . '/../../config/sewa.php';
 require_once __DIR__ . '/../../includes/auth.php';
 
 function sewa_hitung_biaya(string $tipe, int $durasi, int $h12, int $h24): int
@@ -62,11 +18,6 @@ function sewa_pg_waktu(DateTimeImmutable $dt): string
     return $dt->format('Y-m-d H:i:sP');
 }
 
-/**
- * Apakah jam $t berada dalam jam operasional cabang?
- * $buka / $tutup berformat 'HH:MM[:SS]' (kolom TIME); null = buka 24 jam.
- * Mendukung jam tutup lewat tengah malam (mis. 18:00-02:00).
- */
 function sewa_dalam_jam_buka(DateTimeImmutable $t, ?string $buka, ?string $tutup): bool
 {
     if ($buka === null || $tutup === null) {
@@ -79,14 +30,13 @@ function sewa_dalam_jam_buka(DateTimeImmutable $t, ?string $buka, ?string $tutup
     $c = $ke_menit($tutup);
 
     if ($b === $c) {
-        return true;                                   // dianggap 24 jam
+        return true;                                   
     }
     return $b < $c
         ? ($sekarang >= $b && $sekarang < $c)
-        : ($sekarang >= $b || $sekarang < $c);         // melewati tengah malam
+        : ($sekarang >= $b || $sekarang < $c);         
 }
 
-/** Teks bebas dari form: buang karakter kontrol, rapikan spasi, potong ke $maks karakter. */
 function sewa_teks($nilai, int $maks): string
 {
     if (!is_string($nilai) || !mb_check_encoding($nilai, 'UTF-8')) {
@@ -97,7 +47,6 @@ function sewa_teks($nilai, int $maks): string
     return mb_substr($nilai, 0, $maks);
 }
 
-/** Batalkan transaksi (jika ada), simpan pesan error + isian lama, kembali ke form. */
 function sewa_kembali_dengan_error(PDO $pdo, string $pesan, array $old, string $url): void
 {
     if ($pdo->inTransaction()) {
@@ -109,7 +58,6 @@ function sewa_kembali_dengan_error(PDO $pdo, string $pesan, array $old, string $
     exit;
 }
 
-/* ============================== Pintu masuk ============================== */
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     header('Location: ../../index.php');
     exit;
@@ -142,7 +90,22 @@ try {
     if (!verify_csrf_token()) {
         throw new SewaGagal('Form sudah kedaluwarsa. Muat ulang halaman lalu coba lagi.');
     }
-
+    $cekWa = $pdo->prepare('SELECT no_wa FROM users WHERE id_user = :id AND is_active LIMIT 1');
+    $cekWa->execute(['id' => $idUser]);
+    $rowWa = $cekWa->fetch();
+    if (!$rowWa) {
+        throw new SewaGagal('Akun tidak ditemukan atau dinonaktifkan. Silakan login ulang.');
+    }
+    if (trim((string) ($rowWa['no_wa'] ?? '')) === '') {
+        $_SESSION['lengkapi_no_wa'] = true;
+        $_SESSION['error_profil']   = 'Lengkapi nomor WhatsApp Anda terlebih dahulu sebelum membuat pesanan.';
+        if ($tokenPaket !== '') {
+            $_SESSION['kembali_sewa'] = 'form_sewa.php?id_paket=' . rawurlencode($tokenPaket);
+        }
+        header('Location: ../../pelanggan/profil.php?lengkapi=wa');
+        exit;
+    }
+    
     $idPaketRaw = decrypt_id($tokenPaket);
     if ($idPaketRaw === false || !ctype_digit((string)$idPaketRaw) || strlen((string)$idPaketRaw) > 9) {
         throw new SewaGagal('Link paket tidak valid. Silakan pilih ulang paket dari beranda.');
@@ -181,7 +144,7 @@ try {
     $tz        = new DateTimeZone(SEWA_TZ);
     $mulaiRaw  = trim((string)($_POST['mulai'] ?? ''));
     $mulai     = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $mulaiRaw, $tz);
-    if (!$mulai || $mulai->format('Y-m-d\TH:i') !== $mulaiRaw) {   // tolak tanggal tak valid (mis. 31 Feb)
+    if (!$mulai || $mulai->format('Y-m-d\TH:i') !== $mulaiRaw) {  
         throw new SewaGagal('Tanggal dan waktu mulai sewa tidak valid.');
     }
     $sekarang = new DateTimeImmutable('now', $tz);
@@ -193,7 +156,7 @@ try {
     }
 
     $selesai    = $mulai->add(new DateInterval('PT' . $jamTotal . 'H'));
-    $jenisTarif = (int)$mulai->format('N') >= 5 ? 'weekend' : 'weekday';   // Jumat-Minggu = weekend
+    $jenisTarif = (int)$mulai->format('N') >= 5 ? 'weekend' : 'weekday';   
 
     if ($antar) {
         if (mb_strlen($old['alamat_antar']) < 10) {
@@ -211,22 +174,18 @@ try {
 
     $pdo->beginTransaction();
 
-    // Kunci akun pelanggan: mencegah dua tab memesan bersamaan melewati batas pesanan.
     $stmt = $pdo->prepare('SELECT id_user FROM users WHERE id_user = :id AND is_active FOR NO KEY UPDATE');
     $stmt->execute(['id' => $idUser]);
     if (!$stmt->fetchColumn()) {
         throw new SewaGagal('Akun tidak ditemukan atau dinonaktifkan. Silakan login ulang.');
     }
 
-    // Unit apa yang dibutuhkan paket ini (paket biasa = dirinya sendiri, combo = komponennya).
     $stmt = $pdo->prepare(
         'SELECT id_paket_unit, jumlah FROM v_kebutuhan_unit WHERE id_paket = :p ORDER BY id_paket_unit'
     );
     $stmt->execute(['p' => $idPaket]);
     $kebutuhan = $stmt->fetchAll();
 
-    // Kunci baris paket yang dipesan + paket komponennya, SELALU urut id naik
-    // (satu per satu, karena ORDER BY + FOR UPDATE tidak menjamin urutan kunci) agar tidak deadlock.
     $idKunci = [$idPaket];
     foreach ($kebutuhan as $k) {
         $idKunci[] = (int)$k['id_paket_unit'];
@@ -269,7 +228,6 @@ try {
         );
     }
 
-    // Pesanan identik yang masih menunggu (klik ganda / kirim ulang) dipakai ulang, bukan digandakan.
     $stmt = $pdo->prepare(
         "SELECT id_sewa FROM penyewaan
           WHERE id_user = :u AND id_paket = :p AND tipe_layanan = :tl AND tipe_sewa = :t AND durasi = :d
