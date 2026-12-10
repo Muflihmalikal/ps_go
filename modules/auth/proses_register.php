@@ -3,31 +3,10 @@
 
 require_once __DIR__ . '/../../config/koneksi.php';
 require_once __DIR__ . '/../../includes/auth.php';
+require_once __DIR__ . '/../../includes/password_policy.php';
 
-const REGISTER_MAKS_PER_IP    = 10;     // percobaan daftar (sukses atau tidak) per IP...
-const REGISTER_JENDELA_DETIK  = 3600;   // ...dalam 1 jam
-const REGISTER_MIN_PASS       = 8;
-const REGISTER_MAKS_PASS_BYTE = 72;     // batas bcrypt; lebih dari ini akan terpotong diam-diam
-
-/** Password yang terlalu umum untuk diterima. */
-const REGISTER_PASS_UMUM = [
-    '12345678',
-    '123456789',
-    '1234567890',
-    '87654321',
-    '11111111',
-    '00000000',
-    'password',
-    'password1',
-    'password123',
-    'qwertyui',
-    'qwerty123',
-    'abcd1234',
-    'admin123',
-    'iloveyou',
-    'kucing123',
-    'rahasia123',
-];
+const REGISTER_MAKS_PER_IP    = 10;
+const REGISTER_JENDELA_DETIK  = 3600;
 
 function register_kembali(string $pesan, array $oldInput): void
 {
@@ -65,7 +44,6 @@ $noWaInput          = trim($ambil('no_wa'));
 $password           = $ambil('password');
 $konfirmasiPassword = $ambil('konfirmasi_password');
 
-// Isian yang dikembalikan ke form bila gagal (password tidak pernah dikembalikan).
 $oldInput = [
     'nama'  => mb_substr($nama, 0, 100),
     'email' => mb_substr($email, 0, 100),
@@ -89,23 +67,10 @@ if ($noWa === null) {
     register_kembali('Nomor WhatsApp tidak valid. Gunakan nomor seluler Indonesia, contoh 081234567890.', $oldInput);
 }
 
-if (strlen($password) < REGISTER_MIN_PASS) {
-    register_kembali('Password harus terdiri dari minimal ' . REGISTER_MIN_PASS . ' karakter.', $oldInput);
-}
-if (strlen($password) > REGISTER_MAKS_PASS_BYTE) {
-    register_kembali('Password terlalu panjang (maksimal ' . REGISTER_MAKS_PASS_BYTE . ' karakter).', $oldInput);
-}
-if ($password !== $konfirmasiPassword) {
-    register_kembali('Konfirmasi password tidak sama.', $oldInput);
-}
-$bagianEmail = strstr($email, '@', true);
-if (
-    in_array(strtolower($password), REGISTER_PASS_UMUM, true)
-    || count(array_unique(str_split($password))) === 1
-    || strtolower($password) === $email
-    || (strlen($bagianEmail) >= 5 && stripos($password, $bagianEmail) !== false)
-) {
-    register_kembali('Password terlalu mudah ditebak. Gunakan kombinasi yang lebih unik dan tidak memuat nama email Anda.', $oldInput);
+try {
+    validasi_password_baru($password, $konfirmasiPassword, $email);
+} catch (InvalidArgumentException $e) {
+    register_kembali($e->getMessage(), $oldInput);
 }
 
 // --- Pembatasan pendaftaran ---

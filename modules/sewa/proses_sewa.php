@@ -88,7 +88,10 @@ $old = [
 
 try {
     if (!verify_csrf_token()) {
-        throw new SewaGagal('Form sudah kedaluwarsa. Muat ulang halaman lalu coba lagi.');
+    throw new SewaGagal('Form sudah kedaluwarsa. Muat ulang halaman lalu coba lagi.');
+    }
+    if (($_POST['setuju_snk'] ?? '') !== '1') {
+        throw new SewaGagal('Anda wajib membaca dan menyetujui Syarat & Ketentuan sebelum melanjutkan penyewaan.');
     }
     $cekWa = $pdo->prepare('SELECT no_wa FROM users WHERE id_user = :id AND is_active LIMIT 1');
     $cekWa->execute(['id' => $idUser]);

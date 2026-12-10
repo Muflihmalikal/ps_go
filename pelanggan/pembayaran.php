@@ -17,16 +17,18 @@ if ($kode === false || !preg_match('/^P2B-\d{8}-\d{4,}$/', (string)$kode)) {
 $pdo->query('SELECT batalkan_pesanan_kedaluwarsa()')->fetchColumn();
 
 $stmt = $pdo->prepare(
-    "SELECT s.id_sewa, s.id_cabang, s.tipe_sewa, s.durasi, s.jenis_tarif,
-            s.waktu_mulai, s.waktu_kembali_rencana, s.total_biaya,
+    "SELECT s.id_sewa, s.id_cabang, s.tipe_layanan, s.tipe_sewa, s.durasi, s.jenis_tarif,
+            s.waktu_mulai, s.waktu_kembali_rencana, s.biaya_sewa, s.total_biaya,
             s.status_sewa, s.alasan_penolakan, s.batas_bayar,
             GREATEST(0, EXTRACT(EPOCH FROM (s.batas_bayar - now())))::int AS sisa_detik,
             p.nama_paket, p.kategori, p.gambar,
             c.nama_cabang, c.alamat,
+            di.alamat_tujuan, di.kecamatan, di.ongkir,
             b.metode_pembayaran, b.status_bayar, b.catatan_verifikasi, b.nama_pengirim, b.bank_asal
        FROM penyewaan s
        JOIN paket_sewa p ON p.id_paket = s.id_paket
        JOIN cabang c     ON c.id_cabang = s.id_cabang
+       LEFT JOIN delivery_info di ON di.id_sewa = s.id_sewa
        LEFT JOIN pembayaran b ON b.id_sewa = s.id_sewa
       WHERE s.id_sewa = :k AND s.id_user = :u"
 );
@@ -105,7 +107,7 @@ $tarifTeks  = $o['jenis_tarif'] === 'weekend' ? 'Weekend (Jum-Min)' : 'Weekday (
 $pageTitle = 'PS Rental - Pembayaran';
 include __DIR__ . '/../includes/header.php';
 
-$gambarBawaan = ['ps3' => 'ps3.png', 'ps4' => 'ps4.png', 'ps5' => 'ps5-banner.png', 'combo' => 'paket-ps4.png', 'tv' => 'tv-43.png'];
+$gambarBawaan = ['ps3' => 'ps3.png', 'ps4' => 'ps4.png', 'ps5' => 'ps5-banner.png', 'playbox' => 'playbox.png','combo' => 'paket-ps4.png', 'tv' => 'tv-43.png'];
 $berkas = basename(str_replace('\\', '/', trim((string)($o['gambar'] ?? ''))));
 if (!preg_match('/^[A-Za-z0-9._-]+$/', $berkas)) {
     $berkas = $gambarBawaan[$o['kategori']] ?? 'ps4.png';
@@ -318,7 +320,18 @@ if ($qris !== null) {
                     <div class="d-flex justify-content-between mb-2"><span class="text-muted">Durasi</span><span class="fw-semibold"><?= e($durasiTeks) ?></span></div>
                     <div class="d-flex justify-content-between mb-2"><span class="text-muted">Mulai</span><span class="fw-semibold text-end"><?= e($tgl($o['waktu_mulai'])) ?></span></div>
                     <div class="d-flex justify-content-between mb-2"><span class="text-muted">Kembali</span><span class="fw-semibold text-end"><?= e($tgl($o['waktu_kembali_rencana'])) ?></span></div>
-                    <div class="d-flex justify-content-between mb-3 pb-3 border-bottom"><span class="text-muted">Penerimaan</span><span class="fw-semibold text-end">Ambil di <?= e($o['nama_cabang']) ?></span></div>
+                    <?php $antar = ($o['tipe_layanan'] ?? '') === 'delivery'; ?>
+                    <div class="d-flex justify-content-between mb-2">
+                        <span class="text-muted">Penerimaan</span>
+                        <span class="fw-semibold text-end"><?= $antar ? 'Antar ke ' . e($o['kecamatan'] ?: 'Alamat Tujuan') : 'Ambil di ' . e($o['nama_cabang']) ?></span>
+                    </div>
+                    <?php if ($antar): ?>
+                        <div class="d-flex justify-content-between mb-2">
+                            <span class="text-muted">Ongkir</span>
+                            <span class="fw-semibold text-end"><?= e($rp($o['ongkir'] ?? SEWA_ONGKIR_ANTAR)) ?></span>
+                        </div>
+                    <?php endif; ?>
+                    <div class="border-bottom mb-3 pb-1"></div>
                     <div class="d-flex justify-content-between align-items-center">
                         <span class="fw-bold fs-5">Total Bayar</span>
                         <span class="fw-bold fs-5 text-primary"><?= e($rp($nominal)) ?></span>
@@ -373,7 +386,11 @@ if ($qris !== null) {
                 <?php if ($tampilan === 'verifikasi'): ?>
                     <p class="small text-muted">Unit tetap ditahan untuk Anda selama proses verifikasi. Bila bukti ditolak, Anda bisa mengirim ulang dari halaman ini.</p>
                 <?php elseif ($tampilan === 'lunas'): ?>
+                    <?php if (($o['tipe_layanan'] ?? '') === 'delivery'): ?>
+                    <p class="small text-muted">Unit akan diantar ke <strong><?= e($o['alamat_tujuan'] ?: 'alamat tujuan Anda') ?></strong> sesuai jadwal mulai sewa. Siapkan jaminan asli (KTP / SIM) untuk diserahkan ke kurir.</p>
+                     <?php else: ?>
                     <p class="small text-muted">Datang ke <?= e($o['nama_cabang']) ?> (<?= e($o['alamat']) ?>) pada jadwal mulai sewa dan bawa jaminan asli (KTP / SIM).</p>
+                    <?php endif; ?>
                 <?php endif; ?>
 
                 <div class="d-flex gap-2 flex-wrap">

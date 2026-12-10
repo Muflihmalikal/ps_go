@@ -35,15 +35,17 @@ $namaKategori = [
   'ps3'   => 'PlayStation 3',
   'ps4'   => 'PlayStation 4',
   'ps5'   => 'PlayStation 5',
+  'playbox' => 'Playbox',
   'combo' => 'Paket Combo',
   'tv'    => 'TV LED',
 ];
 $gambarBawaan = [
-  'ps3'   => 'assets/img/ps3.png',
-  'ps4'   => 'assets/img/ps4.png',
-  'ps5'   => 'assets/img/ps5-banner.png',
-  'combo' => 'assets/img/paket-ps4.png',
-  'tv'    => 'assets/img/tv-43.png',
+  'ps3'     => 'ps3.png',
+  'ps4'     => 'ps4.png',
+  'ps5'     => 'ps5-banner.png',
+  'playbox' => 'playbox.png',
+  'combo'   => 'paket-ps4.png',
+  'tv'      => 'tv-43.png',
 ];
 $jumlahKategori = array_count_values(array_column($katalog, 'kategori'));
 ?>

@@ -143,7 +143,7 @@ $tglPendek = static function (?string $s) use ($waktu, $bulan): string {
 };
 $rp = static fn($n): string => 'Rp ' . number_format((float) $n, 0, ',', '.');
 
-$gambarBawaan = ['ps3' => 'ps3.png', 'ps4' => 'ps4.png', 'ps5' => 'ps5-banner.png', 'combo' => 'paket-ps4.png', 'tv' => 'tv-43.png'];
+$gambarBawaan = ['ps3' => 'ps3.png', 'ps4' => 'ps4.png', 'ps5' => 'ps5-banner.png', 'playbox' => 'playbox.png', 'combo' => 'paket-ps4.png', 'tv' => 'tv-43.png'];
 $srcGambar = static function (array $r) use ($gambarBawaan): string {
     $berkas = basename(str_replace('\\', '/', trim((string) ($r['gambar'] ?? ''))));
     if (!preg_match('/^[A-Za-z0-9._-]+$/', $berkas)) {
@@ -193,7 +193,7 @@ $bayarBadge = static function (?string $status, ?string $metode): array {
 
 $aktif = $selesai = $batal = [];
 foreach ($pesanan as $r) {
-    if (in_array($r['status_sewa'], ['menunggu', 'siap', 'aktif', 'diantar', 'sampai'], true)) {
+    if (in_array($r['status_sewa'], ['menunggu', 'siap', 'aktif', 'habis', 'terlambat', 'diantar', 'sampai'], true)) {
         $aktif[] = $r;
     } elseif ($r['status_sewa'] === 'selesai') {
         $selesai[] = $r;
@@ -258,7 +258,8 @@ include __DIR__ . '/../includes/header.php';
         $units = $unitPer[$kode] ?? [];
         $selesaiTs = ($waktu($r['waktu_kembali_rencana']) ?? new DateTimeImmutable())->getTimestamp();
         $mulaiTs   = ($waktu($r['waktu_mulai']) ?? new DateTimeImmutable())->getTimestamp();
-        $telat     = $st === 'aktif' && time() > $selesaiTs;
+        $sedangBerjalan = in_array($st, ['aktif', 'habis', 'terlambat'], true);
+        $telat = $sedangBerjalan && (time() > $selesaiTs || in_array($st, ['habis', 'terlambat'], true));
         [$bayarLabel, $bayarKelas] = $bayarBadge($r['status_bayar'], $r['metode_pembayaran']);
         $durasiLabel = (int) $r['durasi'] . ($r['tipe_sewa'] === 'harian' ? ' Hari' : ' Jam');
         $menungguVerif = $st === 'menunggu' && $r['status_bayar'] === 'menunggu_verifikasi';
@@ -323,7 +324,7 @@ include __DIR__ . '/../includes/header.php';
               </div>
               <div class="small text-muted mt-3"><i class="bi bi-geo-alt-fill text-danger me-1"></i> <?= e($lokasi) ?></div>
             </div>
-          <?php elseif ($st === 'aktif'): ?>
+          <?php elseif ($sedangBerjalan): ?>
             <div class="bg-primary-subtle bg-opacity-25 p-3 rounded-4 border border-primary-subtle mb-3">
               <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-2">
                 <span class="fw-bold text-dark small"><i class="bi bi-clock text-primary me-1"></i> <?= $telat ? 'Terlambat:' : 'Sisa Waktu Bermain:' ?></span>
@@ -899,7 +900,7 @@ include __DIR__ . '/../includes/header.php';
             <code class="fw-bold text-dark fs-5" id="kbKode2"></code>
             <button type="button" class="btn btn-sm btn-link p-0 text-secondary" id="kbSalin" aria-label="Salin kode"><i class="bi bi-copy"></i></button>
           </div>
-          <div class="text-muted small mt-1"><i class="bi bi-circle-fill text-success me-1" style="font-size:.45rem"></i> Scan oleh petugas Galaxy Game untuk menyelesaikan sewa</div>
+          <div class="text-muted small mt-1"><i class="bi bi-circle-fill text-success me-1" style="font-size:.45rem"></i> Scan oleh petugas untuk menyelesaikan sewa</div>
         </div>
         <div class="border rounded-3 p-3 bg-modal-info d-flex gap-3 align-items-start">
           <span class="trk-ava trk-ava-lg" style="border-radius:.75rem;background:#0d6efd;color:#fff"><i class="bi bi-card-heading"></i></span>
@@ -1149,6 +1150,8 @@ include __DIR__ . '/../includes/header.php';
       siap:       { judul: 'Pembayaran Terverifikasi', teks: 'Pesanan siap diambil. Bawa jaminan asli dan tunjukkan kode pengambilan ke operator.', jenis: 'ok', ikon: 'bi-bag-check' },
       sampai:     { judul: 'Unit Anda Telah Tiba', teks: 'Petugas sudah di lokasi. Serahkan jaminan asli dan periksa unit bersama petugas.', jenis: 'ok', ikon: 'bi-check-lg' },
       aktif:      { judul: 'Serah Terima Berhasil', teks: 'Waktu sewa sudah dimulai. Selamat bermain!', jenis: 'ok', ikon: 'bi-controller' },
+      habis:      { judul: 'Waktu Sewa Habis', teks: 'Masa sewa telah berakhir. Segera kembalikan unit sebelum melewati batas toleransi.', jenis: 'gagal', ikon: 'bi-alarm' },
+      terlambat:  { judul: 'Sewa Terlambat', teks: 'Pengembalian melewati masa toleransi dan dikenakan denda keterlambatan.', jenis: 'gagal', ikon: 'bi-exclamation-triangle' },
       selesai:    { judul: 'Pengembalian Unit Berhasil', teks: 'Unit konsol dan dokumen jaminan fisik Anda telah selesai diverifikasi oleh petugas.', jenis: 'ok', ikon: 'bi-check-lg' },
       dibatalkan: { judul: 'Pesanan Dibatalkan', teks: 'Pesanan ini telah dibatalkan. Rinciannya ada di riwayat peminjaman.', jenis: 'gagal', ikon: 'bi-x-lg' },
     };
@@ -1168,7 +1171,7 @@ include __DIR__ . '/../includes/header.php';
     }
     $('hsTutup')?.addEventListener('click', () => location.reload());
 
-    const adaBerjalan = Object.values(statusAwal).some((v) => ['menunggu', 'persiapan', 'siap', 'diantar', 'sampai', 'aktif'].includes(v));
+    const adaBerjalan = Object.values(statusAwal).some((v) => ['menunggu', 'persiapan', 'siap', 'diantar', 'sampai', 'aktif', 'habis', 'terlambat'].includes(v));
     let sedangCek = false;
     async function cekStatus() {
       if (!adaBerjalan || hasilTampil || sedangCek || document.hidden) return;

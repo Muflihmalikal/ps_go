@@ -86,6 +86,7 @@ $gambarBawaan = [
     'ps3'   => 'ps3.png',
     'ps4'   => 'ps4.png',
     'ps5'   => 'ps5-banner.png',
+    'playbox' => 'playbox.png',
     'combo' => 'paket-ps4.png',
     'tv'    => 'tv-43.png',
 ];
