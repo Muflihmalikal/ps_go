@@ -25,11 +25,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $parsedDate = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
             $dateErrors = DateTimeImmutable::getLastErrors();
 
-            if ($category === '' || strlen($category) > 100) {
+            if ($category === '' || mb_strlen($category) > 100) {
                 admin_flash('Kategori wajib diisi dan maksimal 100 karakter.');
             } elseif ($amount === false || $amount <= 0 || $amount > 9999999999.99) {
                 admin_flash('Jumlah pengeluaran harus lebih dari Rp 0 dan tidak melebihi batas.');
-            } elseif (strlen($description) > 2000) {
+            } elseif (mb_strlen($description) > 2000) {
                 admin_flash('Keterangan maksimal 2.000 karakter.');
             } elseif (!$parsedDate || ($dateErrors !== false && ($dateErrors['warning_count'] || $dateErrors['error_count'])) || $parsedDate->format('Y-m-d') !== $date) {
                 admin_flash('Tanggal pengeluaran tidak valid.');
@@ -167,19 +167,23 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
         letter-spacing: 0.02em;
         line-height: 1.3;
     }
+
     .laporan-stat-value {
         font-size: clamp(1.15rem, 4.4vw, 1.5rem);
         line-height: 1.25;
     }
+
     @media (max-width: 575.98px) {
         .laporan-stat-label {
             font-size: 0.66rem;
         }
+
         .btn-catat-pengeluaran {
             font-size: 0.72rem;
             padding: 0.25rem 0.65rem;
         }
     }
+
     .laporan-mobile-card {
         transition: border-color .15s ease, box-shadow .15s ease;
     }
@@ -318,9 +322,9 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
                 };
                 $searchStr = strtolower(
                     ($rental['id_sewa'] ?? '') . ' ' .
-                    ($rental['nama_pelanggan'] ?? '') . ' ' .
-                    ($rental['nama_paket'] ?? '') . ' ' .
-                    $metodeRaw
+                        ($rental['nama_pelanggan'] ?? '') . ' ' .
+                        ($rental['nama_paket'] ?? '') . ' ' .
+                        $metodeRaw
                 );
                 $preparedRentals[] = [
                     'raw'         => $rental,
@@ -445,8 +449,8 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
                 $pencatat = $fine['pencatat_bayar'] ?: 'Tidak tercatat';
                 $searchFine = strtolower(
                     ($fine['id_sewa'] ?? '') . ' ' .
-                    ($fine['nama_pelanggan'] ?? '') . ' ' .
-                    $pencatat
+                        ($fine['nama_pelanggan'] ?? '') . ' ' .
+                        $pencatat
                 );
                 $preparedFines[] = [
                     'raw'      => $fine,
@@ -583,9 +587,9 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
                 $katRaw = strtolower(trim((string) ($expense['kategori'] ?? '')));
                 $searchExp = strtolower(
                     ($expense['tanggal'] ?? '') . ' ' .
-                    ($expense['kategori'] ?? '') . ' ' .
-                    ($expense['keterangan'] ?? '') . ' ' .
-                    ($expense['pencatat'] ?? '')
+                        ($expense['kategori'] ?? '') . ' ' .
+                        ($expense['keterangan'] ?? '') . ' ' .
+                        ($expense['pencatat'] ?? '')
                 );
                 $preparedExpenses[] = [
                     'raw'    => $expense,
@@ -824,9 +828,9 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
                     emptyCardEl.classList.toggle('d-none', totalItems > 0);
                 }
 
-                infoEl.textContent = totalItems === 0
-                    ? `Menampilkan 0 ${itemLabel}`
-                    : `Menampilkan ${startIdx + 1}–${Math.min(endIdx, totalItems)} dari ${totalItems} ${itemLabel}`;
+                infoEl.textContent = totalItems === 0 ?
+                    `Menampilkan 0 ${itemLabel}` :
+                    `Menampilkan ${startIdx + 1}–${Math.min(endIdx, totalItems)} dari ${totalItems} ${itemLabel}`;
 
                 renderPaginationControls(pagingEl, currentPage, totalPages, (page) => {
                     currentPage = page;

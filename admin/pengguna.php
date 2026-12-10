@@ -106,10 +106,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 if ($role === 'admin') {
-                    if (!in_array($target['role'], ['admin', 'operator'], true) || (int) $target['id_cabang'] !== $branchId) {
-                        throw new InvalidArgumentException('Admin hanya dapat mengelola Admin/Operator cabangnya.');
+                    if ($target['role'] !== 'operator' || (int) $target['id_cabang'] !== $branchId) {
+                        throw new InvalidArgumentException('Admin hanya dapat mengelola akun Operator di cabangnya sendiri.');
                     }
-                    $targetRole = $target['role'] === 'admin' ? 'admin' : 'operator';
+                    $targetRole = 'operator';
                     $targetBranch = $branchId;
                 } elseif (!in_array($targetRole, ['owner', 'admin', 'operator'], true)) {
                     throw new InvalidArgumentException('Role pengguna tidak valid.');
@@ -119,7 +119,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $validBranch = $pdo->prepare('SELECT 1 FROM cabang WHERE id_cabang = :id AND is_active = TRUE');
                     $validBranch->execute(['id' => $targetBranch]);
                     if (!$validBranch->fetchColumn()) {
-                        throw new InvalidArgumentException('Cabang tidak valid.');
+                        throw new InvalidArgumentException('Cabang tidak valid atau sedang nonaktif.');
                     }
                 } else {
                     $targetBranch = 0;
@@ -134,7 +134,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'id' => $targetId,
                 ]);
                 admin_flash('Role dan cabang pengguna berhasil diperbarui.');
-            } elseif ($action === 'toggle_active') {
+                } elseif ($action === 'toggle_active') {
                 $targetId = filter_var($_POST['id_user'] ?? 0, FILTER_VALIDATE_INT);
                 if (!$targetId || $targetId === (int) $user['id_user']) {
                     throw new InvalidArgumentException('Akun tersebut tidak dapat dinonaktifkan.');
@@ -145,13 +145,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!$target) {
                     throw new InvalidArgumentException('Pengguna tidak ditemukan.');
                 }
-                if ($role === 'admin' && ((int) $target['id_cabang'] !== $branchId || !in_array($target['role'], ['admin', 'operator'], true))) {
-                    throw new InvalidArgumentException('Admin hanya dapat menonaktifkan pengguna cabangnya.');
+                if ($role === 'admin' && ((int) $target['id_cabang'] !== $branchId || $target['role'] !== 'operator')) {
+                    throw new InvalidArgumentException('Admin hanya dapat menonaktifkan akun Operator di cabangnya sendiri.');
                 }
                 $pdo->prepare('UPDATE users SET is_active = NOT is_active, updated_at = now() WHERE id_user = :id')
                     ->execute(['id' => $targetId]);
                 admin_flash('Status akun pengguna berhasil diperbarui.');
-            } else {
+                } else {
                 throw new InvalidArgumentException('Aksi tidak dikenali.');
             }
         } catch (InvalidArgumentException $e) {

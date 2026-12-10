@@ -22,24 +22,58 @@ function admin_flash($message = null)
 
 function admin_branch_context(PDO $pdo, array $user)
 {
-    $branches = $pdo->query('SELECT id_cabang, nama_cabang FROM cabang ORDER BY nama_cabang')->fetchAll();
     $isOwner = ($user['role'] ?? '') === 'owner';
+    $branches = $isOwner
+        ? $pdo->query('SELECT id_cabang, nama_cabang, is_active FROM cabang ORDER BY is_active DESC, nama_cabang')->fetchAll()
+        : $pdo->query('SELECT id_cabang, nama_cabang, is_active FROM cabang WHERE is_active = TRUE ORDER BY nama_cabang')->fetchAll();
+
     $branchId = $isOwner
         ? filter_var($_REQUEST['branch_id'] ?? ($branches[0]['id_cabang'] ?? 0), FILTER_VALIDATE_INT)
         : filter_var($user['id_cabang'] ?? 0, FILTER_VALIDATE_INT);
 
     if (!$branchId || $branchId < 1) {
-        return [$branches, 0, null, 'Cabang belum ditentukan. Pastikan akun admin memiliki cabang yang terdaftar.'];
+        return [$branches, 0, null, 'Cabang belum ditentukan. Pastikan akun staf memiliki cabang yang terdaftar.'];
     }
 
-    $statement = $pdo->prepare('SELECT id_cabang, nama_cabang FROM cabang WHERE id_cabang = :id');
+    $statement = $pdo->prepare('SELECT id_cabang, nama_cabang, is_active FROM cabang WHERE id_cabang = :id');
     $statement->execute(['id' => $branchId]);
     $branch = $statement->fetch();
+
     if (!$branch || (!$isOwner && (int)$branch['id_cabang'] !== (int)($user['id_cabang'] ?? 0))) {
         return [$branches, 0, null, 'Cabang yang dipilih tidak tersedia untuk akun ini.'];
     }
+    if (!$isOwner && empty($branch['is_active'])) {
+        return [$branches, 0, null, 'Cabang Anda sedang dinonaktifkan. Hubungi Owner untuk informasi lebih lanjut.'];
+    }
 
     return [$branches, (int)$branch['id_cabang'], $branch, null];
+}
+
+function admin_kirim_notifikasi(PDO $pdo, int $idUser, string $judul, string $pesan, string $tautan = 'Pesanan.php'): void
+{
+    if ($idUser < 1) {
+        return;
+    }
+    try {
+        $pdo->exec('SAVEPOINT notif_pelanggan');
+        $stmt = $pdo->prepare(
+            'INSERT INTO notifikasi (id_user, judul, pesan, tautan)
+             VALUES (:uid, :judul, :pesan, :tautan)'
+        );
+        $stmt->execute([
+            'uid'    => $idUser,
+            'judul'  => $judul,
+            'pesan'  => $pesan,
+            'tautan' => $tautan,
+        ]);
+        $pdo->exec('RELEASE SAVEPOINT notif_pelanggan');
+    } catch (PDOException $e) {
+        error_log('Kirim notifikasi pelanggan gagal: ' . $e->getMessage());
+        try {
+            $pdo->exec('ROLLBACK TO SAVEPOINT notif_pelanggan');
+        } catch (PDOException $e2) {
+        }
+    }
 }
 
 function admin_branch_query($branchId)
@@ -85,7 +119,6 @@ function admin_page_header($title, $active, $branch, $branches, $branchId)
         'rentals'    => 'page-penyewaan',
         'dashboard'  => 'page-dashboard',
         'customers'  => 'page-pelanggan',
-        'expenses'   => 'page-pengeluaran',
         'reports'    => 'page-laporan',
         'users'      => 'page-pengguna',
         'branches'   => 'page-cabang',

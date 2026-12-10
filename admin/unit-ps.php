@@ -251,7 +251,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $pdo->commit();
             admin_flash($isUpdate ? 'Data paket & unit berhasil diperbarui.' : 'Paket / unit baru berhasil ditambahkan.');
-
         } elseif ($action === 'add_units') {
             $packageId  = filter_var($_POST['id_paket'] ?? 0, FILTER_VALIDATE_INT);
             $stockToAdd = filter_var($_POST['stok_tambah'] ?? 0, FILTER_VALIDATE_INT);
@@ -294,7 +293,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $pdo->commit();
             admin_flash($stockToAdd . ' unit baru berhasil ditambahkan.');
-
         } elseif ($action === 'unit_status') {
             $unitId = filter_var($_POST['id_unit'] ?? 0, FILTER_VALIDATE_INT);
             $status = (string)($_POST['status_unit'] ?? '');
@@ -303,11 +301,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$unitId || !in_array($status, ['tersedia', 'maintenance', 'rusak'], true)) {
                 throw new InvalidArgumentException('Status unit tidak valid.');
             }
+            if ($status !== 'tersedia' && admin_unit_has_open_rental($pdo, $unitId, 0)) {
+                throw new InvalidArgumentException('Unit masih terikat pada pesanan aktif atau terjadwal.');
+            }
 
             $save = $pdo->prepare(
                 "UPDATE unit_ps
-                 SET status_unit = :status, catatan_kondisi = :note
-                 WHERE id_unit = :id AND id_cabang = :branch AND status_unit <> 'disewa'"
+         SET status_unit = :status, catatan_kondisi = :note
+         WHERE id_unit = :id AND id_cabang = :branch AND status_unit <> 'disewa'"
             );
             $save->execute([
                 'status' => $status,
@@ -319,7 +320,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new InvalidArgumentException('Unit tidak ditemukan atau sedang disewa pelanggan.');
             }
             admin_flash('Status fisik unit berhasil diperbarui.');
-
         } elseif ($action === 'package_status') {
             $packageId = filter_var($_POST['id_paket'] ?? 0, FILTER_VALIDATE_INT);
             $override  = (string)($_POST['override_status'] ?? '');
@@ -329,7 +329,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $save = $pdo->prepare('UPDATE paket_sewa SET override_status = :status WHERE id_paket = :id AND id_cabang = :branch');
             $save->execute(['status' => $override, 'id' => $packageId, 'branch' => $branchId]);
             admin_flash('Status ketersediaan paket diperbarui.');
-
         } elseif ($action === 'delete_package') {
             $packageId = filter_var($_POST['id_paket'] ?? 0, FILTER_VALIDATE_INT);
             if (!$packageId) {
@@ -474,10 +473,12 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         .w-md-auto {
             width: auto !important;
         }
+
         .rounded-md-pill {
             border-radius: 50rem !important;
         }
     }
+
     @media (max-width: 767.98px) {
         .unit-filter-scroll {
             flex-wrap: nowrap !important;
@@ -485,13 +486,16 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
             padding-bottom: 4px;
             scrollbar-width: none;
         }
+
         .unit-filter-scroll::-webkit-scrollbar {
             display: none;
         }
+
         .unit-filter-scroll .chip,
         .unit-filter-scroll .nav-item {
             flex: 0 0 auto;
         }
+
         .pkg-card {
             transition: border-color .15s ease, box-shadow .15s ease;
         }
@@ -644,7 +648,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                     <?php foreach ($preparedPackages as $item):
                         $pkg = $item['raw'];
                     ?>
-                        <article class="pkg-card border rounded-4 p-3 bg-white shadow-sm"<?= $item['attrString'] ?>>
+                        <article class="pkg-card border rounded-4 p-3 bg-white shadow-sm" <?= $item['attrString'] ?>>
                             <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
                                 <div class="d-flex align-items-center gap-2 min-w-0">
                                     <span class="badge bg-primary-subtle text-primary-emphasis"><?= admin_escape($pkg['label_badge']) ?></span>
@@ -753,7 +757,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                             <?php foreach ($preparedPackages as $item):
                                 $pkg = $item['raw'];
                             ?>
-                                <tr class="pkg-row"<?= $item['attrString'] ?>>
+                                <tr class="pkg-row" <?= $item['attrString'] ?>>
                                     <td>
                                         <div class="d-flex align-items-center gap-2 mb-1">
                                             <span class="badge bg-primary-subtle text-primary-emphasis"><?= admin_escape($pkg['label_badge']) ?></span>
@@ -1176,9 +1180,9 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                 emptyCard.classList.toggle('d-none', totalItems > 0);
             }
             if (infoHal) {
-                infoHal.textContent = totalItems === 0
-                    ? 'Menampilkan 0 data'
-                    : `Menampilkan ${startIdx + 1}–${Math.min(endIdx, totalItems)} dari ${totalItems} paket`;
+                infoHal.textContent = totalItems === 0 ?
+                    'Menampilkan 0 data' :
+                    `Menampilkan ${startIdx + 1}–${Math.min(endIdx, totalItems)} dari ${totalItems} paket`;
             }
             if (pagingEl) {
                 renderPaginationControls(pagingEl, currentPage, totalPages, (page) => {
@@ -1393,33 +1397,48 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
 
             kuCurrentUnits.slice(startIdx, endIdx).forEach(u => {
                 const row = document.createElement('tr');
-                const badgeClass = u.status_unit === 'tersedia'
-                    ? 'bg-success'
-                    : (u.status_unit === 'disewa' ? 'bg-primary' : 'bg-danger');
+                const badgeClass = u.status_unit === 'tersedia' ?
+                    'bg-success' :
+                    (u.status_unit === 'disewa' ? 'bg-primary' : 'bg-danger');
 
-                let actionCell = '<span class="text-muted small">Sedang disewa pelanggan</span>';
-                if (u.status_unit !== 'disewa') {
-                    actionCell = `
-                        <form method="post" action="${returnUrl}" class="d-flex gap-1 align-items-center flex-nowrap">
-                            ${csrfHtml}
-                            <input type="hidden" name="action" value="unit_status">
-                            <input type="hidden" name="id_unit" value="${u.id_unit}">
-                            <select name="status_unit" class="form-select form-select-sm" style="width:auto;">
-                                <option value="tersedia" ${u.status_unit === 'tersedia' ? 'selected' : ''}>Tersedia</option>
-                                <option value="maintenance" ${u.status_unit === 'maintenance' ? 'selected' : ''}>Maintenance</option>
-                                <option value="rusak" ${u.status_unit === 'rusak' ? 'selected' : ''}>Rusak</option>
-                            </select>
-                            <button type="submit" class="btn btn-sm btn-outline-primary">Simpan</button>
-                        </form>
-                    `;
+                const tdBarcode = document.createElement('td');
+                tdBarcode.className = 'fw-semibold text-nowrap';
+                tdBarcode.textContent = u.kode_barcode;
+
+                const tdRuang = document.createElement('td');
+                tdRuang.className = 'text-nowrap';
+                tdRuang.textContent = u.nama_unit_ruang;
+
+                const tdStatus = document.createElement('td');
+                tdStatus.className = 'text-nowrap';
+                const badge = document.createElement('span');
+                badge.className = `badge ${badgeClass} rounded-pill`;
+                badge.textContent = String(u.status_unit || '').toUpperCase();
+                tdStatus.appendChild(badge);
+
+                const tdAction = document.createElement('td');
+                if (u.status_unit === 'disewa') {
+                    const span = document.createElement('span');
+                    span.className = 'text-muted small';
+                    span.textContent = 'Sedang disewa pelanggan';
+                    tdAction.appendChild(span);
+                } else {
+                    tdAction.innerHTML = `
+            <form method="post" action="${returnUrl}" class="d-flex gap-1 align-items-center flex-nowrap">
+                ${csrfHtml}
+                <input type="hidden" name="action" value="unit_status">
+                <input type="hidden" name="id_unit" value="${Number(u.id_unit)}">
+                <select name="status_unit" class="form-select form-select-sm" style="width:auto;">
+                    <option value="tersedia" ${u.status_unit === 'tersedia' ? 'selected' : ''}>Tersedia</option>
+                    <option value="maintenance" ${u.status_unit === 'maintenance' ? 'selected' : ''}>Maintenance</option>
+                    <option value="rusak" ${u.status_unit === 'rusak' ? 'selected' : ''}>Rusak</option>
+                </select>
+                <button type="submit" class="btn btn-sm btn-outline-primary">Simpan</button>
+            </form>
+        `;
                 }
 
-                row.innerHTML = `
-                    <td class="fw-semibold text-nowrap">${u.kode_barcode}</td>
-                    <td class="text-nowrap">${u.nama_unit_ruang}</td>
-                    <td class="text-nowrap"><span class="badge ${badgeClass} rounded-pill">${u.status_unit.toUpperCase()}</span></td>
-                    <td>${actionCell}</td>
-                `;
+                row.append(tdBarcode, tdRuang, tdStatus, tdAction);
                 tbody.appendChild(row);
             });
 

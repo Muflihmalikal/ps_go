@@ -22,7 +22,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 RETURNING id_user"
             );
             $update->execute(['id' => $customerId]);
-            if ($update->fetchColumn()) {
+            if ($verifiedId = $update->fetchColumn()) {
+                admin_kirim_notifikasi(
+                    $pdo,
+                    (int)$verifiedId,
+                    'Akun Terverifikasi',
+                    'Akun Anda telah diverifikasi oleh admin. Sekarang Anda dapat melakukan penyewaan unit PlayStation.',
+                    'dashboard.php'
+                );
                 admin_flash('Akun pelanggan berhasil diverifikasi.');
             } else {
                 admin_flash('Akun tidak ditemukan, sudah diverifikasi, atau tidak aktif.');
@@ -45,18 +52,23 @@ $pending = $pdo->query(
 
 $customers = [];
 if ($branchId) {
+    $havingClause = ($user['role'] ?? '') === 'admin'
+        ? 'HAVING COUNT(DISTINCT s.id_sewa) > 0'
+        : '';
+
     $customerQuery = $pdo->prepare(
         "SELECT u.id_user, u.nama, u.email, u.no_wa,
-                COUNT(DISTINCT s.id_sewa) AS jumlah_transaksi,
-                COUNT(DISTINCT s.id_sewa) FILTER (WHERE p.status_bayar = 'lunas') AS transaksi_lunas,
-                COALESCE(SUM(p.total_tagihan) FILTER (WHERE p.status_bayar = 'lunas'), 0) AS total_pengeluaran,
-                MAX(s.created_at) AS transaksi_terakhir
-           FROM users u
-           LEFT JOIN penyewaan s ON s.id_user = u.id_user AND s.id_cabang = :branch
-           LEFT JOIN pembayaran p ON p.id_sewa = s.id_sewa
-          WHERE u.role = 'pelanggan' AND u.is_active = TRUE AND u.is_walkin = FALSE
-          GROUP BY u.id_user, u.nama, u.email, u.no_wa
-          ORDER BY total_pengeluaran DESC, u.nama ASC"
+            COUNT(DISTINCT s.id_sewa) AS jumlah_transaksi,
+            COUNT(DISTINCT s.id_sewa) FILTER (WHERE p.status_bayar = 'lunas') AS transaksi_lunas,
+            COALESCE(SUM(p.total_tagihan) FILTER (WHERE p.status_bayar = 'lunas'), 0) AS total_pengeluaran,
+            MAX(s.created_at) AS transaksi_terakhir
+       FROM users u
+       LEFT JOIN penyewaan s ON s.id_user = u.id_user AND s.id_cabang = :branch
+       LEFT JOIN pembayaran p ON p.id_sewa = s.id_sewa
+      WHERE u.role = 'pelanggan' AND u.is_active = TRUE AND u.is_walkin = FALSE
+      GROUP BY u.id_user, u.nama, u.email, u.no_wa
+      {$havingClause}
+      ORDER BY total_pengeluaran DESC, u.nama ASC"
     );
     $customerQuery->execute(['branch' => $branchId]);
     $customers = $customerQuery->fetchAll();
@@ -82,22 +94,27 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
         padding: 0.75rem 0.5rem;
         vertical-align: middle;
     }
+
     .pelanggan-table tbody td {
         padding: 0.85rem 0.5rem;
         border-bottom: 1px solid #f2f4f8;
         vertical-align: middle;
     }
+
     .pelanggan-table tbody tr:last-child td {
         border-bottom: none;
     }
+
     .cust-truncate-box {
         max-width: 145px;
     }
+
     @media (min-width: 1400px) {
         .cust-truncate-box {
             max-width: 185px;
         }
     }
+
     .tag-mini {
         font-size: 0.62rem;
         font-weight: 700;
@@ -107,16 +124,19 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
         text-transform: uppercase;
         display: inline-block;
     }
+
     .search-pill-group .input-group-text,
     .search-pill-group .form-control {
         background-color: #f8fafc;
         border-color: #e9ecef;
     }
+
     .search-pill-group .form-control:focus {
         background-color: #fff;
         box-shadow: none;
         border-color: #cbd5e1;
     }
+
     .pending-card,
     .cust-card {
         transition: border-color .15s ease, box-shadow .15s ease;
@@ -155,8 +175,8 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                     foreach ($pending as $customer) {
                         $searchPending = strtolower(
                             ($customer['nama'] ?? '') . ' ' .
-                            ($customer['email'] ?? '') . ' ' .
-                            ($customer['no_wa'] ?? '')
+                                ($customer['email'] ?? '') . ' ' .
+                                ($customer['no_wa'] ?? '')
                         );
                         $preparedPending[] = [
                             'raw'    => $customer,
@@ -306,8 +326,8 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                         $hasTx = (int)$customer['jumlah_transaksi'] > 0;
                         $searchCust = strtolower(
                             ($customer['nama'] ?? '') . ' ' .
-                            ($customer['email'] ?? '') . ' ' .
-                            ($customer['no_wa'] ?? '')
+                                ($customer['email'] ?? '') . ' ' .
+                                ($customer['no_wa'] ?? '')
                         );
                         $preparedCustomers[] = [
                             'raw'    => $customer,
@@ -485,9 +505,9 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                     emptyCard.classList.toggle('d-none', totalItems > 0);
                 }
 
-                infoEl.textContent = totalItems === 0
-                    ? `Menampilkan 0 ${itemLabel}`
-                    : `Menampilkan ${startIdx + 1}–${Math.min(endIdx, totalItems)} dari ${totalItems} ${itemLabel}`;
+                infoEl.textContent = totalItems === 0 ?
+                    `Menampilkan 0 ${itemLabel}` :
+                    `Menampilkan ${startIdx + 1}–${Math.min(endIdx, totalItems)} dari ${totalItems} ${itemLabel}`;
 
                 pagingEl.innerHTML = '';
                 if (totalPages > 1) {
