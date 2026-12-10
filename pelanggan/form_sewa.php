@@ -72,6 +72,8 @@ $tarifAwal = in_array($_GET['tarif'] ?? '', ['weekday', 'weekend'], true)
     : ((int)$sekarang->format('N') >= 5 ? 'weekend' : 'weekday');
 
 $rp = static fn(int $n): string => 'Rp ' . number_format($n, 0, ',', '.');
+$toleransiJam = (int)(DENDA_TOLERANSI_PENGEMBALIAN_MENIT / 60);
+$dendaRingkas = 'Rp' . number_format((int)DENDA_TARIF_PER_JAM, 0, ',', '.');
 
 $infoJam = ($paket['jam_buka'] !== null && $paket['jam_tutup'] !== null)
     ? 'Buka ' . substr($paket['jam_buka'], 0, 5) . ' - ' . substr($paket['jam_tutup'], 0, 5) . ' WIB. Jam mulai sewa harus dalam jam operasional.'
@@ -122,6 +124,7 @@ $bisaPesan = $tarifSiap && $paketSiap;
     data-ongkir="<?= (int)SEWA_ONGKIR_ANTAR ?>">
     <?= csrf_field() ?>
     <input type="hidden" name="id_paket" value="<?= e($tokenPaket) ?>">
+    <input type="hidden" name="setuju_snk" id="inputSetujuSnk" value="0">
 
     <div class="row g-4">
         <div class="col-lg-8">
@@ -152,7 +155,7 @@ $bisaPesan = $tarifSiap && $paketSiap;
                         <img src="<?= e($srcGambar) ?>" alt="<?= e($paket['nama_paket']) ?>" width="48" class="me-3">
                         <div>
                             <h6 class="mb-0 fw-bold"><?= e($paket['nama_paket']) ?></h6>
-                            <small class="text-muted" id="unitHarga"><?= e($rp($h12Awal)) ?> / 12 jam &bull; <?= e($rp($h24Awal)) ?> / 24 jam</small>
+                            <small class="text-muted" id="unitHarga"><?= e($rp($h12Awal)) ?> / 12 jam • <?= e($rp($h24Awal)) ?> / 24 jam</small>
                         </div>
                     </div>
                     <?php if (!$tarifSiap): ?>
@@ -174,7 +177,7 @@ $bisaPesan = $tarifSiap && $paketSiap;
                     </div>
 
                     <div class="col-md-6">
-                        <label class="form-label text-muted small fw-semibold" for="mulai">Tanggal &amp; Waktu Mulai Sewa <span class="text-danger">*</span></label>
+                        <label class="form-label text-muted small fw-semibold" for="mulai">Tanggal & Waktu Mulai Sewa <span class="text-danger">*</span></label>
                         <input type="datetime-local" class="form-control" id="mulai" name="mulai" required
                             min="<?= e($minMulai) ?>" max="<?= e($maxMulai) ?>" value="<?= e($mulaiAwal) ?>">
                     </div>
@@ -200,7 +203,6 @@ $bisaPesan = $tarifSiap && $paketSiap;
                     </div>
                 </div>
 
-                <!-- Ambil di toko -->
                 <div id="boxAmbil" class="d-flex gap-3 p-3 border rounded-3 bg-light <?= $antarAwal ? 'd-none' : '' ?>">
                     <i class="bi bi-geo-alt-fill text-danger fs-4"></i>
                     <div>
@@ -210,7 +212,6 @@ $bisaPesan = $tarifSiap && $paketSiap;
                     </div>
                 </div>
 
-                <!-- Antar ke rumah -->
                 <div id="boxAntar" class="<?= $antarAwal ? '' : 'd-none' ?>">
                     <div class="row g-3">
                         <div class="col-12">
@@ -312,17 +313,126 @@ $bisaPesan = $tarifSiap && $paketSiap;
 
                 <div class="alert alert-warning border-0 d-flex gap-2" role="note">
                     <i class="bi bi-clock-history"></i>
-                    <small>Toleransi keterlambatan pengembalian <?= (int)(DENDA_TOLERANSI_PENGEMBALIAN_MENIT / 60) ?> jam.
+                    <small>Toleransi keterlambatan pengembalian <?= $toleransiJam ?> jam.
                         Setelah itu, denda <?= e($rp(DENDA_TARIF_PER_JAM)) ?> per jam atau bagiannya.</small>
                 </div>
 
                 <button type="submit" id="btnSubmit" class="btn btn-primary w-100 py-2 fw-semibold" <?= $bisaPesan ? '' : 'disabled' ?>>
-                    Pesan &amp; Lanjut ke Pembayaran
+                    Pesan & Lanjut ke Pembayaran
                 </button>
             </div>
         </div>
     </div>
 </form>
 
+<div class="modal fade" id="modalSyaratKetentuan" tabindex="-1" aria-labelledby="judulModalSnk" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-bottom-0 pb-1">
+                <h5 class="modal-title fw-bold d-flex align-items-center gap-2" id="judulModalSnk">
+                    <span>Syarat & Ketentuan Rental PS </span>
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+
+            <div class="modal-body pt-2">
+                <p class="text-muted small mb-3">
+                    Sebelum melanjutkan pesanan, pastikan kamu sudah membaca dan menyetujui aturan berikut :
+                </p>
+
+                <ul class="ps-3 mb-3 small text-dark">
+                    <li class="mb-2">
+                        Serahkan kartu identitas asli yang masih berlaku (KTP/SIM/Kartu Pelajar) ke petugas kami saat unit diantar/diambil.
+                    </li>
+                    <li class="mb-2">
+                        Pastikan kondisi PS, stik, kabel, dan game lengkap serta berfungsi normal sebelum petugas kami meninggalkan lokasi. (Komplain setelah petugas pergi tidak bisa kami proses).
+                    </li>
+                    <li class="mb-2">
+                        Toleransi keterlambatan maksimal <?= $toleransiJam ?> jam.
+                    </li>
+                    <li class="mb-2">
+                        Jika telat mengembalikan lebih dari <?= $toleransiJam ?> jam, kamu akan dikenakan denda <?= e($dendaRingkas) ?>/jam.
+                    </li>
+                    <li class="mb-0">
+                        Kerusakan atau kehilangan unit selama masa sewa menjadi tanggung jawab penuh penyewa, dan unit tidak boleh dipindahtangankan ke pihak lain.
+                    </li>
+                </ul>
+
+                <div class="p-3 bg-light border rounded-3">
+                    <div class="form-check mb-0">
+                        <input class="form-check-input" type="checkbox" id="chkSetujuSnk">
+                        <label class="form-check-label small fw-semibold text-dark" for="chkSetujuSnk">
+                            Saya sudah membaca, memahami, dan setuju dengan Syarat & Ketentuan di atas.
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-footer border-top-0 pt-0">
+                <button type="button" class="btn btn-light rounded-pill px-3" data-bs-dismiss="modal">Batal</button>
+                <button type="button" class="btn btn-primary rounded-pill px-4 fw-semibold" id="btnSetujuLanjut" disabled>
+                    Setuju & Lanjut Sewa
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <script src="<?= e($base) ?>assets/js/form_sewa.js" defer></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const form = document.getElementById('formSewa');
+        const modalEl = document.getElementById('modalSyaratKetentuan');
+        const chkSetuju = document.getElementById('chkSetujuSnk');
+        const btnSetujuLanjut = document.getElementById('btnSetujuLanjut');
+        const inputSetujuSnk = document.getElementById('inputSetujuSnk');
+
+        if (!form || !modalEl || !chkSetuju || !btnSetujuLanjut || typeof bootstrap === 'undefined') {
+            return;
+        }
+
+        const modalSnk = bootstrap.Modal.getOrCreateInstance(modalEl);
+        let sudahSetujuSnk = false;
+
+        chkSetuju.addEventListener('change', () => {
+            btnSetujuLanjut.disabled = !chkSetuju.checked;
+        });
+
+        form.addEventListener('submit', (e) => {
+            if (sudahSetujuSnk) {
+                return;
+            }
+
+            e.preventDefault();
+            e.stopImmediatePropagation();
+
+            if (!form.checkValidity()) {
+                form.reportValidity();
+                return;
+            }
+
+            chkSetuju.checked = false;
+            btnSetujuLanjut.disabled = true;
+            modalSnk.show();
+        }, true);
+
+        btnSetujuLanjut.addEventListener('click', () => {
+            if (!chkSetuju.checked) {
+                return;
+            }
+
+            sudahSetujuSnk = true;
+            if (inputSetujuSnk) {
+                inputSetujuSnk.value = '1';
+            }
+            modalSnk.hide();
+
+            if (typeof form.requestSubmit === 'function') {
+                form.requestSubmit();
+            } else {
+                form.submit();
+            }
+        });
+    });
+</script>
 <?php include __DIR__ . '/../includes/footer.php'; ?>
