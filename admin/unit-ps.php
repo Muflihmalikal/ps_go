@@ -352,6 +352,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
+// AMBIL DATA STATISTIK, KATALOG PAKET, UNIT FISIK, & KOMPONEN COMBO
 $packages         = [];
 $unitsByPackage   = [];
 $componentOptions = [];
@@ -373,6 +374,7 @@ if ($branchId) {
     $pkgCount->execute(['branch' => $branchId]);
     $stats['total_paket'] = (int)$pkgCount->fetchColumn();
 
+    // Query utama menggabungkan stok fisik (unit_ps), stok real-time (v_stok_paket), dan komponen combo
     $list = $pdo->prepare(
         "SELECT p.*,
                 COALESCE(v.stok_tersedia, 0) AS stok_tersedia_realtime,
@@ -399,6 +401,7 @@ if ($branchId) {
     $list->execute(['branch' => $branchId]);
     $packages = $list->fetchAll();
 
+    // Daftar unit fisik dikelompokkan berdasarkan id_paket
     $unitList = $pdo->prepare(
         'SELECT id_unit, id_paket, kode_barcode, nama_unit_ruang, status_unit, catatan_kondisi
          FROM unit_ps
@@ -410,6 +413,7 @@ if ($branchId) {
         $unitsByPackage[(int)$u['id_paket']][] = $u;
     }
 
+    // Pilihan paket non-combo untuk menyusun paket combo
     $compStmt = $pdo->prepare(
         "SELECT id_paket, kode_paket, nama_paket, kategori
          FROM paket_sewa
@@ -427,6 +431,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
     <div class="alert alert-warning rounded-4"><?= admin_escape($branchError) ?></div>
 <?php else: ?>
 
+    <!-- SUMMARY CARDS (Struktur dari unit-ps.html) -->
     <div class="row g-3 mb-4">
         <div class="col-6 col-lg-3">
             <div class="stat st-kuning">
@@ -466,6 +471,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         </div>
     </div>
 
+    <!-- MAIN CRUD CARD (Struktur dari unit-ps.html) -->
     <div class="card border-0 shadow-sm rounded-4">
         <div class="card-body p-3 p-md-4">
             <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
@@ -488,6 +494,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                 <button type="button" class="chip btn-filter" data-kat="tv">TV LED Only</button>
             </div>
 
+            <!-- Tab Status, Pencarian, & Switch Weekend -->
             <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                 <ul class="nav nav-pills gap-1 flex-wrap" id="tabStatusUnit">
                     <li class="nav-item"><button type="button" class="nav-link active py-1 px-3 small" data-st="all">Semua</button></li>
@@ -507,6 +514,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                 </div>
             </div>
 
+            <!-- Tabel Paket & Unit -->
             <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0" id="tabelUnit">
                     <thead class="table-light text-muted">
@@ -632,6 +640,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         </div>
     </div>
 
+    <!-- MODAL 1: FORM CRUD UNIT / PAKET (TAMBAH & EDIT - dari unit-ps.html) -->
     <div class="modal fade" id="modalUnitForm" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-lg">
             <div class="modal-content rounded-4 border-0">
@@ -702,6 +711,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                                 </div>
                             </div>
 
+                            <!-- TARIF WEEKEND -->
                             <div class="col-md-6">
                                 <div class="p-3 bg-light rounded-3 border">
                                     <span class="badge bg-warning text-dark mb-2">Tarif Weekend (Jumat - Minggu)</span>
@@ -716,6 +726,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                                 </div>
                             </div>
 
+                            <!-- BAGIAN UNIT FISIK (Untuk Kategori Non-Combo) -->
                             <div class="col-12" id="secNonCombo">
                                 <div class="row g-3">
                                     <div class="col-md-6">
@@ -730,6 +741,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                                 </div>
                             </div>
 
+                            <!-- BAGIAN KOMPONEN COMBO (Sesuai 002_alokasi_unit.sql) -->
                             <div class="col-12 d-none" id="secCombo">
                                 <div class="p-3 bg-primary bg-opacity-10 border border-primary-subtle rounded-3">
                                     <div class="d-flex justify-content-between align-items-center mb-2">
@@ -770,6 +782,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         </div>
     </div>
 
+    <!-- MODAL 2: KELOLA UNIT FISIK & BARCODE PER PAKET -->
     <div class="modal fade" id="modalKelolaUnit" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-lg">
             <div class="modal-content rounded-4 border-0">
@@ -781,8 +794,8 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
                 </div>
                 <div class="modal-body">
-
-                <form method="post" action="<?= admin_escape($returnUrl) ?>" class="row g-2 align-items-end bg-light p-3 rounded-3 mb-3">
+                    <!-- Form Tambah Unit Cepat -->
+                    <form method="post" action="<?= admin_escape($returnUrl) ?>" class="row g-2 align-items-end bg-light p-3 rounded-3 mb-3">
                         <?= csrf_field() ?>
                         <input type="hidden" name="action" value="add_units">
                         <input type="hidden" name="id_paket" id="kuAddPaketId" value="">
@@ -801,6 +814,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                         </div>
                     </form>
 
+                    <!-- Daftar Unit Fisik -->
                     <div class="table-responsive">
                         <table class="table table-sm table-hover align-middle mb-0">
                             <thead class="table-light">
@@ -822,6 +836,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         </div>
     </div>
 
+    <!-- MODAL 3: KONFIRMASI HAPUS UNIT / PAKET (dari unit-ps.html) -->
     <div class="modal fade" id="modalHapusUnit" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-sm">
             <div class="modal-content rounded-4 border-0">
@@ -852,6 +867,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         const returnUrl = <?= json_encode($returnUrl) ?>;
         const csrfHtml = <?= json_encode(csrf_field()) ?>;
 
+        // 1. FILTER KATEGORI, STATUS TAB, PENCARIAN, & PAGINATION
         const allRows = Array.from(document.querySelectorAll('#tbodyUnit tr.pkg-row'));
         const emptyRow = document.getElementById('emptyFilterRow');
         const infoHal = document.getElementById('infoHal');
@@ -937,6 +953,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
 
         renderTable();
 
+        // 2. SAKELAR TARIF WEEKEND AJA
         const checkWeekend = document.getElementById('checkWeekend');
         checkWeekend?.addEventListener('change', () => {
             const isWn = checkWeekend.checked;
@@ -949,6 +966,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
             });
         });
 
+        // 3. LOGIKA FORM MODAL TAMBAH / EDIT PAKET (COMBO VS NON-COMBO)
         const selKategori = document.getElementById('uKategori');
         const secNonCombo = document.getElementById('secNonCombo');
         const secCombo = document.getElementById('secCombo');
@@ -1009,6 +1027,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         }
         selKategori?.addEventListener('change', toggleCategorySection);
 
+        // Tombol Tambah Baru
         document.getElementById('btnTambahUnit')?.addEventListener('click', () => {
             document.getElementById('modalUnitTitle').innerHTML = '<i class="bi bi-box-seam text-primary me-2"></i>Tambah Unit / Paket Baru';
             document.getElementById('unitIdInput').value = '0';
@@ -1020,6 +1039,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
             toggleCategorySection();
         });
 
+        // Tombol Edit Paket
         document.querySelectorAll('.btn-edit-paket').forEach(btn => {
             btn.addEventListener('click', () => {
                 const tr = btn.closest('tr');
@@ -1052,6 +1072,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
             });
         });
 
+        // 4. MODAL KELOLA UNIT FISIK & BARCODE
         document.querySelectorAll('.btn-kelola-unit').forEach(btn => {
             btn.addEventListener('click', () => {
                 const tr = btn.closest('tr');
@@ -1102,6 +1123,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
             });
         });
 
+        // 5. MODAL KONFIRMASI HAPUS PAKET
         document.querySelectorAll('.btn-hapus-paket').forEach(btn => {
             btn.addEventListener('click', () => {
                 const tr = btn.closest('tr');

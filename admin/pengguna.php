@@ -190,111 +190,90 @@ if ($role === 'owner') {
 
 admin_page_header('Pengguna', 'users', $branch, $branches, $branchId);
 ?>
-
 <?php if ($branchError): ?>
     <div class="alert alert-warning rounded-4"><?= admin_escape($branchError) ?></div>
 <?php endif; ?>
-
-<section class="card border-0 shadow-sm rounded-4">
-    <div class="card-body p-3 p-md-4">
-        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-            <div>
-                <h5 class="fw-bold text-dark mb-1">Daftar Pengguna Staf</h5>
-                <small class="text-muted">Kelola akun Admin dan Operator cabang.</small>
+<div class="row g-4">
+    <div class="col-12">
+        <section class="card border-0 shadow-sm rounded-4">
+            <div class="card-body p-4">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                    <div>
+                        <h2 class="h5 fw-bold mb-1">Daftar pengguna staf</h2>
+                        <p class="text-muted mb-0">Kelola akun Admin dan Operator cabang.</p>
+                    </div>
+                    <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#modalPengguna">
+                        <i class="bi bi-person-plus me-1"></i> Tambah pengguna
+                    </button>
+                </div>
             </div>
-            <button class="btn btn-primary rounded-pill px-3 shadow-sm fw-bold" type="button" data-bs-toggle="modal" data-bs-target="#modalPengguna">
-                <i class="bi bi-person-plus me-1"></i> Tambah Pengguna
-            </button>
-        </div>
-
-        <?php if (!$staff): ?>
-            <p class="text-muted mb-0">Belum ada pengguna staf.</p>
-        <?php else: ?>
-            <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
-                    <thead class="table-light text-muted">
-                        <tr>
-                            <th>Nama</th>
-                            <th>Role</th>
-                            <th>Cabang</th>
-                            <th>Status</th>
-                            <th class="text-end">Aksi</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php foreach ($staff as $staffMember):
-                            $roleBadge = match ($staffMember['role']) {
-                                'owner' => 'bg-warning-subtle text-warning-emphasis',
-                                'admin' => 'bg-primary-subtle text-primary-emphasis',
-                                default => 'bg-info-subtle text-info-emphasis',
-                            };
-                        ?>
-                            <tr>
-                                <td>
-                                    <div class="fw-semibold text-dark"><?= admin_escape($staffMember['nama']) ?></div>
-                                    <small class="text-muted"><?= admin_escape($staffMember['email']) ?></small>
-                                </td>
-                                <td class="text-nowrap">
-                                    <span class="badge <?= $roleBadge ?> rounded-pill px-3 py-2"><?= admin_escape(ucfirst($staffMember['role'])) ?></span>
-                                </td>
-                                <td><?= admin_escape($staffMember['nama_cabang'] ?: 'Semua cabang') ?></td>
-                                <td class="text-nowrap">
-                                    <?php if ($staffMember['is_active']): ?>
-                                        <span class="badge bg-success-subtle text-success-emphasis rounded-pill px-3 py-2">Aktif</span>
-                                    <?php else: ?>
-                                        <span class="badge bg-danger-subtle text-danger-emphasis rounded-pill px-3 py-2">Nonaktif</span>
-                                    <?php endif; ?>
-                                </td>
-                                <td class="text-end">
-                                    <?php if ((int) $staffMember['id_user'] !== (int) $user['id_user']): ?>
-                                        <form method="post" class="d-inline">
-                                            <?= csrf_field() ?>
-                                            <input type="hidden" name="action" value="toggle_active">
-                                            <input type="hidden" name="id_user" value="<?= (int) $staffMember['id_user'] ?>">
-                                            <?php if ($branchId): ?><input type="hidden" name="branch_id" value="<?= $branchId ?>"><?php endif; ?>
-                                            <button class="btn btn-sm <?= $staffMember['is_active'] ? 'btn-outline-danger' : 'btn-outline-success' ?> rounded-pill px-3" type="submit">
-                                                <?= $staffMember['is_active'] ? 'Nonaktifkan' : 'Aktifkan' ?>
-                                            </button>
-                                        </form>
-                                        <?php if ($role === 'owner' && in_array($staffMember['role'], ['admin', 'operator'], true)): ?>
-                                            <form method="post" class="d-flex flex-wrap gap-1 align-items-center justify-content-end mt-2">
-                                                <?= csrf_field() ?>
-                                                <input type="hidden" name="action" value="update">
-                                                <input type="hidden" name="id_user" value="<?= (int) $staffMember['id_user'] ?>">
-                                                <?php if ($branchId): ?><input type="hidden" name="branch_id" value="<?= $branchId ?>"><?php endif; ?>
-                                                <select class="form-select form-select-sm rounded-pill" name="role" style="width:auto">
-                                                    <option value="admin" <?= $staffMember['role'] === 'admin' ? 'selected' : '' ?>>Admin</option>
-                                                    <option value="operator" <?= $staffMember['role'] === 'operator' ? 'selected' : '' ?>>Operator</option>
-                                                </select>
-                                                <select class="form-select form-select-sm rounded-pill" name="id_cabang" style="width:auto">
-                                                    <?php foreach ($branches as $option): ?>
-                                                        <option value="<?= (int) $option['id_cabang'] ?>" <?= (int) $staffMember['id_cabang'] === (int) $option['id_cabang'] ? 'selected' : '' ?>><?= admin_escape($option['nama_cabang']) ?></option>
-                                                    <?php endforeach; ?>
-                                                </select>
-                                                <button class="btn btn-sm btn-outline-primary rounded-pill px-3" type="submit">Simpan</button>
-                                            </form>
-                                        <?php endif; ?>
-                                    <?php else: ?>
-                                        <span class="text-muted small">Akun saat ini</span>
-                                    <?php endif; ?>
-                                </td>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
-        <?php endif; ?>
+        </section>
     </div>
-</section>
-
+    <div class="col-12">
+        <section class="card border-0 shadow-sm rounded-4">
+            <div class="card-body p-4">
+                <?php if (!$staff): ?>
+                    <p class="text-muted mb-0">Belum ada pengguna staf.</p>
+                <?php else: ?>
+                    <div class="table-responsive">
+                        <table class="table align-middle mb-0">
+                            <thead><tr><th>Nama</th><th>Role</th><th>Cabang</th><th>Status</th><th></th></tr></thead>
+                            <tbody>
+                                <?php foreach ($staff as $staffMember): ?>
+                                    <tr>
+                                        <td><strong><?= admin_escape($staffMember['nama']) ?></strong><br><small class="text-muted"><?= admin_escape($staffMember['email']) ?></small></td>
+                                        <td><span class="badge bg-secondary"><?= admin_escape(ucfirst($staffMember['role'])) ?></span></td>
+                                        <td><?= admin_escape($staffMember['nama_cabang'] ?: 'Semua cabang') ?></td>
+                                        <td><?= $staffMember['is_active'] ? '<span class="text-success">Aktif</span>' : '<span class="text-danger">Nonaktif</span>' ?></td>
+                                        <td class="text-end">
+                                            <?php if ((int) $staffMember['id_user'] !== (int) $user['id_user']): ?>
+                                                <form method="post" class="d-inline">
+                                                    <?= csrf_field() ?>
+                                                    <input type="hidden" name="action" value="toggle_active">
+                                                    <input type="hidden" name="id_user" value="<?= (int) $staffMember['id_user'] ?>">
+                                                    <?php if ($branchId): ?><input type="hidden" name="branch_id" value="<?= $branchId ?>"><?php endif; ?>
+                                                    <button class="btn btn-sm <?= $staffMember['is_active'] ? 'btn-outline-danger' : 'btn-outline-success' ?>" type="submit">
+                                                        <?= $staffMember['is_active'] ? 'Nonaktifkan' : 'Aktifkan' ?>
+                                                    </button>
+                                                </form>
+                                                <?php if ($role === 'owner' && in_array($staffMember['role'], ['admin', 'operator'], true)): ?>
+                                                    <form method="post" class="d-flex flex-wrap gap-1 align-items-center justify-content-end mt-2">
+                                                        <?= csrf_field() ?>
+                                                        <input type="hidden" name="action" value="update">
+                                                        <input type="hidden" name="id_user" value="<?= (int) $staffMember['id_user'] ?>">
+                                                        <?php if ($branchId): ?><input type="hidden" name="branch_id" value="<?= $branchId ?>"><?php endif; ?>
+                                                        <select class="form-select form-select-sm" name="role" style="width:auto">
+                                                            <option value="admin" <?= $staffMember['role'] === 'admin' ? 'selected' : '' ?>>Admin</option>
+                                                            <option value="operator" <?= $staffMember['role'] === 'operator' ? 'selected' : '' ?>>Operator</option>
+                                                        </select>
+                                                        <select class="form-select form-select-sm" name="id_cabang" style="width:auto">
+                                                            <?php foreach ($branches as $option): ?>
+                                                                <option value="<?= (int) $option['id_cabang'] ?>" <?= (int) $staffMember['id_cabang'] === (int) $option['id_cabang'] ? 'selected' : '' ?>><?= admin_escape($option['nama_cabang']) ?></option>
+                                                            <?php endforeach; ?>
+                                                        </select>
+                                                        <button class="btn btn-sm btn-outline-primary" type="submit">Simpan</button>
+                                                    </form>
+                                                <?php endif; ?>
+                                            <?php endif; ?>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </section>
+    </div>
+</div>
 <div class="modal fade" id="modalPengguna" tabindex="-1" aria-labelledby="judulModalPengguna" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content border-0 rounded-4 shadow">
             <form method="post">
-                <div class="modal-header border-0 pb-0">
+                <div class="modal-header">
                     <div>
-                        <h5 class="modal-title fw-bold" id="judulModalPengguna"><i class="bi bi-person-plus text-primary me-2"></i>Tambah Pengguna Staf</h5>
-                        <small class="text-muted">Buat akun Admin atau Operator beserta cabangnya.</small>
+                        <h2 class="modal-title h5 fw-bold" id="judulModalPengguna">Tambah pengguna staf</h2>
+                        <p class="text-muted small mb-0">Buat akun Admin atau Operator beserta cabangnya.</p>
                     </div>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
                 </div>
@@ -303,24 +282,24 @@ admin_page_header('Pengguna', 'users', $branch, $branches, $branchId);
                     <input type="hidden" name="action" value="create">
                     <?php if ($branchId): ?><input type="hidden" name="branch_id" value="<?= $branchId ?>"><?php endif; ?>
                     <div class="mb-3">
-                        <label class="form-label fw-bold small text-muted" for="nama">Nama</label>
+                        <label class="form-label" for="nama">Nama</label>
                         <input class="form-control" id="nama" name="nama" maxlength="100" required>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label fw-bold small text-muted" for="email">Email</label>
+                        <label class="form-label" for="email">Email</label>
                         <input class="form-control" id="email" name="email" type="email" maxlength="100" required>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label fw-bold small text-muted" for="no_wa">WhatsApp</label>
+                        <label class="form-label" for="no_wa">WhatsApp</label>
                         <input class="form-control" id="no_wa" name="no_wa" maxlength="20" placeholder="08xxxxxxxxxx" required>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label fw-bold small text-muted" for="password">Password</label>
+                        <label class="form-label" for="password">Password</label>
                         <input class="form-control" id="password" name="password" type="password" minlength="8" maxlength="72" required>
                     </div>
                     <?php if ($role === 'owner'): ?>
                         <div class="mb-3">
-                            <label class="form-label fw-bold small text-muted" for="role">Role</label>
+                            <label class="form-label" for="role">Role</label>
                             <select class="form-select" id="role" name="role">
                                 <option value="admin">Admin</option>
                                 <option value="operator">Operator</option>
@@ -328,7 +307,7 @@ admin_page_header('Pengguna', 'users', $branch, $branches, $branchId);
                             </select>
                         </div>
                         <div>
-                            <label class="form-label fw-bold small text-muted" for="id_cabang">Cabang</label>
+                            <label class="form-label" for="id_cabang">Cabang</label>
                             <select class="form-select" id="id_cabang" name="id_cabang">
                                 <option value="0">Semua cabang (khusus Owner)</option>
                                 <?php foreach ($branches as $option): ?>
@@ -338,12 +317,12 @@ admin_page_header('Pengguna', 'users', $branch, $branches, $branchId);
                         </div>
                     <?php else: ?>
                         <input type="hidden" name="role" value="operator">
-                        <div class="alert alert-light border rounded-4 mb-0">Role Operator · <?= admin_escape($branch['nama_cabang'] ?? '-') ?></div>
+                        <div class="alert alert-light border mb-0">Role Operator · <?= admin_escape($branch['nama_cabang'] ?? '-') ?></div>
                     <?php endif; ?>
                 </div>
-                <div class="modal-footer border-0 pt-0">
-                    <button type="button" class="btn btn-light rounded-pill" data-bs-dismiss="modal">Batal</button>
-                    <button class="btn btn-primary rounded-pill px-4" type="submit"><i class="bi bi-person-plus me-1"></i> Tambah Pengguna</button>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                    <button class="btn btn-primary" type="submit"><i class="bi bi-person-plus me-1"></i> Tambah pengguna</button>
                 </div>
             </form>
         </div>

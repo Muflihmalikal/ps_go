@@ -6,7 +6,7 @@ $user = current_user();
 [$branches, $branchId, $branch, $branchError] = admin_branch_context($pdo, $user);
 $returnUrl = 'penyewaan.php' . ($branchId ? admin_branch_query($branchId) : '');
 
-
+// Helper lokal untuk menyinkronkan status fisik unit_ps dengan alokasi aktif di penyewaan_unit
 function sync_unit_status(PDO $pdo, array $unitIds, string $preferState = 'tersedia'): void
 {
     $unitIds = array_unique(array_filter(array_map('intval', $unitIds)));
@@ -28,6 +28,7 @@ function sync_unit_status(PDO $pdo, array $unitIds, string $preferState = 'terse
     }
 }
 
+/** Tautan WhatsApp dari nomor lokal (08xx -> 62xx); kosong bila nomor tidak ada. */
 function admin_wa_link(?string $no): string
 {
     $d = preg_replace('/\D/', '', (string)$no) ?? '';
@@ -42,16 +43,19 @@ function admin_wa_link(?string $no): string
     return 'https://wa.me/' . $d;
 }
 
+/** Kode pesanan berformat P2B-20261128-0007. */
 function kode_pesanan_valid(string $kode): bool
 {
     return (bool)preg_match('/^[A-Z0-9]{2,5}-\d{8}-\d{4,}$/', $kode);
 }
 
+/** Kode yang discan/diketik harus sama persis dengan id_sewa (beda huruf besar-kecil dan spasi tepi diabaikan). */
 function kode_cocok(string $input, string $idSewa): bool
 {
     return hash_equals(strtoupper($idSewa), strtoupper(trim($input)));
 }
 
+/** Catat jejak verifikasi petugas. Kegagalan audit tidak boleh membatalkan proses utama (pakai savepoint). */
 function catat_audit(PDO $pdo, ?int $idUser, string $aksi, string $idSewa, array $detail): void
 {
     try {
@@ -70,6 +74,7 @@ function catat_audit(PDO $pdo, ?int $idUser, string $aksi, string $idSewa, array
         try {
             $pdo->exec('ROLLBACK TO SAVEPOINT audit_sewa');
         } catch (PDOException $e2) {
+            // transaksi utama tetap dilanjutkan
         }
     }
 }
@@ -86,6 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $via      = ($_POST['via'] ?? '') === 'scan' ? 'scan' : 'manual';   // hanya untuk jejak audit
 
     try {
+        // 1. TAMBAH SEWA DI TEMPAT (WALK-IN / PELANGGAN TERDAFTAR)
         if ($action === 'create_onsite') {
             $customerId = filter_var($_POST['id_user'] ?? 0, FILTER_VALIDATE_INT);
             $paketId    = filter_var($_POST['id_paket'] ?? 0, FILTER_VALIDATE_INT);
@@ -115,6 +121,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new InvalidArgumentException('Pelanggan tidak ditemukan.');
             }
 
+            // Hitung tarif weekday / weekend (WIB)
             $nowJkt  = new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta'));
             $weekend = (int)$nowJkt->format('N') >= 5;
             $rate12  = (float)$pkg[$weekend ? 'harga_wn_12h' : 'harga_wk_12h'];
@@ -128,6 +135,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $startIso = $startUtc->format('Y-m-d H:i:sP');
             $endIso   = $endUtc->format('Y-m-d H:i:sP');
 
+            // Cek kebutuhan komponen paket & alokasi unit kosong
             $reqStmt = $pdo->prepare("SELECT id_paket_unit, jumlah FROM v_kebutuhan_unit WHERE id_paket = :p ORDER BY id_paket_unit");
             $reqStmt->execute(['p' => $paketId]);
             $requirements = $reqStmt->fetchAll();
@@ -159,6 +167,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
+            // Generate kode sewa otomatis dari sequence DB
             $rentalId = (string)$pdo->query("SELECT generate_kode_sewa()")->fetchColumn();
 
             $create = $pdo->prepare(
@@ -185,11 +194,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'total'    => $total,
             ]);
 
+            // Masukkan alokasi ke penyewaan_unit
             $insAlloc = $pdo->prepare("INSERT INTO penyewaan_unit (id_sewa, id_unit) VALUES (:sewa, :unit)");
             foreach ($allocatedUnits as $uid) {
                 $insAlloc->execute(['sewa' => $rentalId, 'unit' => $uid]);
             }
 
+            // Catat pembayaran cash
             $payment = $pdo->prepare(
                 "INSERT INTO pembayaran
                  (id_sewa, id_operator_verifikasi, metode_pembayaran, total_tagihan, status_bayar, waktu_bayar, waktu_verifikasi)
@@ -208,6 +219,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->commit();
             admin_flash('Sewa di tempat berhasil dibuat. ID Sewa: ' . $rentalId);
 
+            // 2. VERIFIKASI PEMBAYARAN & JAMINAN
         } elseif ($action === 'verify') {
             if (empty($_POST['confirm_payment'])) {
                 throw new InvalidArgumentException('Konfirmasi pembayaran wajib dicentang.');
@@ -229,6 +241,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new InvalidArgumentException('Data pembayaran pesanan tidak valid atau sudah ditolak.');
             }
 
+            // Transfer / QRIS: bukti wajib sudah diunggah dan diperiksa petugas. Tunai tidak punya bukti.
             $metodeBayar = strtolower((string)($payment['metode_pembayaran'] ?? ''));
             if (in_array($metodeBayar, ['transfer', 'qris'], true)) {
                 if (empty($payment['file_bukti'])) {
@@ -239,6 +252,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
+            // Cek apakah unit sudah dialokasikan saat checkout pelanggan; jika belum, alokasikan sekarang
             $allocStmt = $pdo->prepare('SELECT id_unit FROM penyewaan_unit WHERE id_sewa = :id');
             $allocStmt->execute(['id' => $rentalId]);
             $allocatedUnits = array_map('intval', $allocStmt->fetchAll(PDO::FETCH_COLUMN));
@@ -274,6 +288,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
+            // 'siap' = pickup: siap diambil; antar: toko menyiapkan pengantaran (belum berangkat, tombol "OTW Antar" menyusul).
             $nextStatus = 'siap';
             $update = $pdo->prepare(
                 "UPDATE penyewaan
@@ -304,6 +319,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->commit();
             admin_flash('Pesanan diverifikasi. Status: ' . ($booking['tipe_layanan'] === 'delivery' ? 'Persiapan pengantaran (tekan OTW Antar saat kurir berangkat)' : 'Siap diambil') . '.');
 
+            // 3. LANJUTKAN TAHAP (DIANTAR -> SAMPAI -> AKTIF)
         } elseif ($action === 'advance') {
             $pdo->beginTransaction();
             $rental = $pdo->prepare('SELECT * FROM penyewaan WHERE id_sewa = :id AND id_cabang = :branch FOR UPDATE');
@@ -317,6 +333,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $isDelivery = $booking['tipe_layanan'] === 'delivery';
 
             if ($booking['status_sewa'] === 'siap' && $isDelivery) {
+                // Toko selesai menyiapkan pengantaran dan petugas berangkat. Pelanggan melihat "Otw Kurir"; petugas ini jadi kurirnya.
                 if ($serahkan) {
                     throw new InvalidArgumentException('Pesanan antar harus berangkat (OTW) dulu sebelum diserahkan.');
                 }
@@ -333,6 +350,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ->execute(['id' => $rentalId]);
                 $message = 'Kedatangan unit dicatat. Aktifkan sewa setelah diterima pelanggan.';
             } elseif (in_array($booking['status_sewa'], ['siap', 'sampai'], true) || ($booking['status_sewa'] === 'diantar' && $isDelivery && $serahkan)) {
+                // Pelanggan harus cocok dengan pesanan: kode dari barcode/QR pelanggan = id pesanan (terisi otomatis bila discan).
                 if ($booking['tipe_layanan'] !== 'ditempat' && !kode_cocok((string)($_POST['kode_pesanan'] ?? ''), $booking['id_sewa'])) {
                     throw new InvalidArgumentException('Kode pesanan tidak cocok. Minta pelanggan menunjukkan kode pesanannya (QR/barcode), lalu scan atau ketik ulang.');
                 }
@@ -352,6 +370,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new InvalidArgumentException('Pembayaran belum lunas.');
                 }
 
+                // Masa sewa dimulai SEKARANG, bukan sesuai jadwal pesanan. Pastikan unit yang sama tidak
+                // sedang dipegang pesanan lain pada rentang waktu baru itu (kalau bentrok, database menolak).
                 $bentrok = $pdo->prepare(
                     "SELECT pu.id_sewa, up.kode_barcode, pu.waktu_kembali_rencana
                        FROM penyewaan_unit pu
@@ -374,6 +394,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     );
                 }
 
+                // Trigger trg_penyewaan_sinkron_unit akan otomatis menyelaraskan waktu di penyewaan_unit
                 $update = $pdo->prepare(
                     "UPDATE penyewaan
                      SET status_sewa = 'aktif', status_verifikasi_jaminan = 'terverifikasi',
@@ -383,7 +404,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 );
                 $update->execute(['id' => $rentalId, 'branch' => $branchId]);
 
-                if ($isDelivery) {   
+                if ($isDelivery) {   // diserahkan langsung dari "Sedang Diantar" = otomatis tercatat sudah tiba
                     $pdo->prepare("UPDATE delivery_info SET status_delivery = 'sudah_sampai' WHERE id_sewa = :id")
                         ->execute(['id' => $rentalId]);
                 }
@@ -403,6 +424,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->commit();
             admin_flash($message);
 
+            // 4. CHECK-OUT / SELESAIKAN SEWA
         } elseif ($action === 'finish') {
             $condition = (string)($_POST['kondisi_unit'] ?? 'baik');
             if (!in_array($condition, ['baik', 'maintenance', 'rusak'], true)) {
@@ -422,6 +444,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new InvalidArgumentException('Pesanan tidak aktif atau sudah ditutup.');
             }
 
+            // Menerima unit kembali: pelanggan harus cocok dengan pesanan dan pemeriksaan wajib dicentang.
             if ($booking['tipe_layanan'] !== 'ditempat' && !kode_cocok((string)($_POST['kode_pesanan'] ?? ''), $booking['id_sewa'])) {
                 throw new InvalidArgumentException('Kode pesanan tidak cocok. Scan atau ketik ulang kode dari pelanggan sebelum menerima unit.');
             }
@@ -447,6 +470,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 : (int)ceil(($minutesLate - DENDA_TOLERANSI_PENGEMBALIAN_MENIT) / 60);
             $rateDenda = DENDA_TARIF_PER_JAM;
 
+            // Update status_sewa -> trigger otomatis mengubah penyewaan_unit.aktif = FALSE
             $finish = $pdo->prepare(
                 "UPDATE penyewaan
                  SET status_sewa = 'selesai', waktu_kembali_aktual = CURRENT_TIMESTAMP
@@ -501,6 +525,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             admin_flash('Check-Out berhasil.' . $fineMessage);
 
+            // 4a. KONFIRMASI PEMBAYARAN DENDA
         } elseif ($action === 'pay_fine') {
             if ($rentalId === '' || strlen($rentalId) > 30) {
                 throw new InvalidArgumentException('Data denda tidak valid.');
@@ -533,6 +558,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->commit();
             admin_flash('Pembayaran denda berhasil dicatat lunas.');
 
+            // 5. TOLAK PESANAN
         } elseif ($action === 'reject') {
             $reason = trim((string)($_POST['alasan'] ?? 'Pesanan ditolak oleh admin.'));
             if ($reason === '' || strlen($reason) > 500) {
@@ -552,6 +578,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $allocStmt->execute(['id' => $rentalId]);
             $allocatedUnits = array_map('intval', $allocStmt->fetchAll(PDO::FETCH_COLUMN));
 
+            // Update status_sewa -> trigger otomatis membebaskan penyewaan_unit.aktif = FALSE
             $reject = $pdo->prepare(
                 "UPDATE penyewaan
                  SET status_sewa = 'ditolak', status_verifikasi_jaminan = 'ditolak', alasan_penolakan = :reason
@@ -585,6 +612,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
+// FILTER & DATA QUERY
 $statusFilter  = (string)($_GET['status'] ?? 'all');
 $serviceFilter = (string)($_GET['layanan'] ?? 'all');
 $jenisFilter   = (string)($_GET['jenis'] ?? 'all');
@@ -660,6 +688,7 @@ if ($branchId) {
         $params['search'] = '%' . $search . '%';
     }
 
+    // Menggabungkan unit-unit yang dialokasikan lewat tabel penyewaan_unit
     $list = $pdo->prepare(
         "SELECT s.*,
                 u.nama AS nama_pelanggan, u.no_wa, u.is_walkin,
@@ -686,6 +715,7 @@ if ($branchId) {
     $list->execute($params);
     $rentals = $list->fetchAll();
 
+    // Daftar pelanggan (Walk-in diletakkan paling atas agar mudah dipilih operator)
     $customers = $pdo->query(
         "SELECT id_user, nama, no_wa, is_walkin
          FROM users
@@ -693,6 +723,7 @@ if ($branchId) {
          ORDER BY is_walkin DESC, nama ASC"
     )->fetchAll();
 
+    // Daftar paket & stok tersedia real-time dari v_stok_paket
     $pkgStmt = $pdo->prepare(
         "SELECT p.id_paket, p.nama_paket, p.kategori, p.harga_wk_12h, p.harga_wk_24h, p.harga_wn_12h, p.harga_wn_24h,
                 COALESCE(v.stok_tersedia, 0) AS stok_tersedia
@@ -705,6 +736,7 @@ if ($branchId) {
     $availablePackages = $pkgStmt->fetchAll();
 }
 
+// Kode dari hasil scan: pencarian dipersempit ke satu pesanan; bila tidak ada di cabang ini, beri tahu petugas.
 $scanKode = strtoupper(trim((string)($_GET['scan'] ?? '')));
 if ($scanKode !== '' && !kode_pesanan_valid($scanKode)) {
     $scanKode = '';
@@ -721,6 +753,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
     <div class="alert alert-warning rounded-4"><?= admin_escape($branchError) ?></div>
 <?php else: ?>
 
+    <!-- STATS CARDS (Struktur dari penyewaan.html) -->
     <div class="row g-3 g-md-4 mb-4">
         <div class="col-6 col-lg-3">
             <a href="?branch_id=<?= $branchId ?>&status=menunggu" class="text-decoration-none">
@@ -814,6 +847,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
         </div>
     </section>
 
+    <!-- TABLE CARD (Struktur dari penyewaan.html) -->
     <div class="card border-0 shadow-sm rounded-4">
         <div class="card-header bg-white border-bottom-0 pt-3 pt-md-4 pb-0 px-3 px-md-4 d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div>
@@ -1047,14 +1081,15 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
                                                     data-bs-toggle="modal" data-bs-target="#modalAdvance">
                                                     <i class="bi bi-truck me-1"></i> OTW Antar
                                                 </button>
-                                            <?php elseif ($r['status_sewa'] === 'diantar'): ?>
-                                                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill btn-open-advance"
-                                                    data-mode="sampai"
-                                                    data-kode="#<?= admin_escape($kodePendek) ?>"
-                                                    data-bs-toggle="modal" data-bs-target="#modalAdvance">
-                                                    Konfirmasi Sampai
-                                                </button>
-                                            <?php elseif (in_array($r['status_sewa'], ['siap', 'sampai'], true)): ?>
+                                            <?php elseif (in_array($r['status_sewa'], ['diantar', 'siap', 'sampai'], true)): ?>
+                                                <?php if ($r['status_sewa'] === 'diantar'): ?>
+                                                    <button type="button" class="btn btn-sm btn-outline-primary rounded-pill btn-open-advance"
+                                                        data-mode="sampai"
+                                                        data-kode="#<?= admin_escape($kodePendek) ?>"
+                                                        data-bs-toggle="modal" data-bs-target="#modalAdvance">
+                                                        Konfirmasi Sampai
+                                                    </button>
+                                                <?php endif; ?>
                                                 <button type="button" class="btn btn-sm btn-primary rounded-pill btn-open-handover" data-bs-toggle="modal" data-bs-target="#modalSerahkan">
                                                     Serahkan & Mulai
                                                 </button>
@@ -1094,6 +1129,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
         </div>
     </div>
 
+    <!-- MODAL 1: TAMBAH SEWA (DI TEMPAT) -->
     <div class="modal fade" id="modalTambahSewa" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content rounded-4 border-0">
@@ -1163,6 +1199,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
         </div>
     </div>
 
+    <!-- MODAL 2: DETAIL PESANAN -->
     <div class="modal fade" id="modalDetail" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-lg">
             <div class="modal-content rounded-4 border-0">
@@ -1251,6 +1288,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
         </div>
     </div>
 
+    <!-- MODAL 3: CHECK-OUT / SELESAIKAN SEWA -->
     <style>
         #scanReader { min-height: 220px; }
         #scanReader video { width: 100% !important; border-radius: .75rem; }
@@ -1262,6 +1300,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
         #tabelPenyewaan .baris-pelanggan > td { border-top: 0; }
     </style>
 
+    <!-- MODAL 3: CHECK-OUT / TERIMA UNIT KEMBALI -->
     <div class="modal fade" id="modalCheckout" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
             <div class="modal-content rounded-4 border-0">
@@ -1331,6 +1370,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
         </div>
     </div>
 
+    <!-- MODAL 4: VERIFIKASI PEMBAYARAN (bukti wajib tampil dulu) -->
     <div class="modal fade" id="modalVerifikasi" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
             <div class="modal-content rounded-4 border-0">
@@ -1406,6 +1446,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
         </div>
     </div>
 
+    <!-- MODAL: SERAH TERIMA UNIT (cocokkan kode pesanan + centang pemeriksaan) -->
     <div class="modal fade" id="modalSerahkan" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
             <div class="modal-content rounded-4 border-0">
@@ -1477,6 +1518,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
         </div>
     </div>
 
+    <!-- MODAL: SCAN BARCODE -->
     <div class="modal fade" id="modalScan" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content rounded-4 border-0">
@@ -1502,6 +1544,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
         </div>
     </div>
 
+    <!-- MODAL 5: TOLAK PESANAN -->
     <div class="modal fade" id="modalTolak" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content rounded-4 border-0">
@@ -1527,6 +1570,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
         </div>
     </div>
 
+    <!-- MODAL 6: KONFIRMASI PENGANTARAN (OTW ANTAR / KONFIRMASI SAMPAI) -->
     <div class="modal fade" id="modalAdvance" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content rounded-4 border-0">
@@ -1568,6 +1612,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
 
 <?php endif; ?>
 
+<!-- Pemindai kamera (QR + CODE128). Versi dikunci dan diverifikasi dengan SRI; kode pesanan tidak dikirim ke pihak ketiga. -->
 <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"
     integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+" crossorigin="anonymous"></script>
 <script>
@@ -1578,6 +1623,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
         const BRANCH_ID = <?= (int)$branchId ?>;
         const rupiah = (n) => 'Rp ' + Math.round(n).toLocaleString('id-ID');
 
+        // 1. Kalkulator Otomatis Modal Tambah Sewa
         const selPaket = document.getElementById('addPaket');
         const inpDurasi = document.getElementById('addDurasiJam');
         const outTotal = document.getElementById('addTotalOtomatis');
@@ -1599,6 +1645,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
         selPaket?.addEventListener('change', hitungTotalOnsite);
         inpDurasi?.addEventListener('input', hitungTotalOnsite);
 
+        // 2. Pengisian Data Modal Detail
         document.querySelectorAll('.btn-open-detail').forEach(btn => {
             btn.addEventListener('click', () => {
                 const tr = btn.closest('tr');
@@ -1632,6 +1679,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
             });
         });
 
+        // 3. Verifikasi pembayaran: bukti WAJIB tampil dulu sebelum bisa disetujui
         const vSt = { butuhBukti: false, buktiMuat: false };
 
         function cekVerifikasi() {
@@ -1704,6 +1752,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
         ['vBayar', 'vCekBukti'].forEach(id => $(id).addEventListener('change', cekVerifikasi));
         $('modalVerifikasi').addEventListener('hidden.bs.modal', () => $('vBuktiImg').removeAttribute('src'));
 
+        // Status cocok/tidak untuk kolom kode pesanan (dipakai Serah Terima dan Check-Out)
         function tampilStatusKode(elStatus, nilai, idTarget) {
             const kode = bersih(nilai);
             if (kode === '') {
@@ -1717,6 +1766,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
             return cocok;
         }
 
+        // 3b. Serah terima unit (Serahkan & Mulai)
         function cekSerahkan() {
             const m = $('modalSerahkan');
             const butuhKode = m.dataset.butuhKode === '1';
@@ -1768,6 +1818,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
             if (!$('shKode').readOnly && $('modalSerahkan').dataset.butuhKode === '1') $('shKode').focus();
         });
 
+        // 4. Check-Out / terima unit kembali
         function cekCheckout() {
             const m = $('modalCheckout');
             const butuhKode = m.dataset.butuhKode === '1';
@@ -1833,6 +1884,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
             if (!$('coKode').readOnly && $('modalCheckout').dataset.butuhKode === '1') $('coKode').focus();
         });
 
+        // 5. Pengisian Modal Tolak (dipicu dari tombol Tolak di dalam Modal Verifikasi)
         $('vBtnTolak')?.addEventListener('click', () => {
             $('rjId').textContent = $('vInputId').value;
             $('rjInputId').value = $('vInputId').value;
@@ -1840,6 +1892,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
             $('rjAlasan').value = '';
         });
 
+        // 5a-2. Pengisian Modal Konfirmasi Pengantaran (OTW Antar & Konfirmasi Sampai)
         document.querySelectorAll('.btn-open-advance').forEach(btn => {
             btn.addEventListener('click', () => {
                 const tr = btn.closest('tr');
@@ -1866,6 +1919,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
             });
         });
 
+        // 5b. SCAN BARCODE: kamera (QR/CODE128) atau scanner USB. Hasil scan membuka modal yang tepat, data sudah terisi.
         function tandaiScan(tr) {
             const st = tr.dataset.state;
             const id = tr.dataset.id;
@@ -1988,6 +2042,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
         $('scanCari').addEventListener('click', () => bukaPesanan($('scanInput').value));
         $('scanInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); bukaPesanan($('scanInput').value); } });
 
+        // Scanner USB/Bluetooth bekerja seperti keyboard: ketikan sangat cepat diakhiri Enter. Tangkap di mana saja pada halaman.
         let bufferScan = '';
         let waktuTerakhir = 0;
         document.addEventListener('keydown', (e) => {
@@ -2007,9 +2062,11 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
             if (e.key.length === 1) bufferScan += e.key;
         }, true);
 
+        // Datang dari hasil scan yang memuat ulang halaman (?scan=KODE)
         const kodeDariUrl = bersih(new URLSearchParams(location.search).get('scan'));
         if (POLA_KODE.test(kodeDariUrl)) setTimeout(() => bukaPesanan(kodeDariUrl), 300);
 
+        // 5a. Baris pelanggan: tersembunyi, dibuka dengan klik pada baris (atau tombol nomor pesanan) agar tabel tidak melebar
         function toggleChild(tr, paksaBuka) {
             const anak = $('pel-' + tr.dataset.id);
             if (!anak) return;
@@ -2028,6 +2085,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
             });
         }
 
+        // 6. Countdown Live Sisa Waktu
         function updateCountdowns() {
             const nowSec = Math.floor(Date.now() / 1000);
             document.querySelectorAll('.live-countdown').forEach(el => {
