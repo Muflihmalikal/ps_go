@@ -19,7 +19,7 @@
 
 | Modul | Deskripsi |
 | ----- | ----- |
-| **Auth & Security** | Registrasi pelanggan, login multi-role (Admin/Pelanggan), logout, proteksi session, dan CSRF protection. |
+| **Auth & Security** | Registrasi, login multi-role, logout, proteksi sesi/CSRF, dan reset password pelanggan melalui tautan email sekali pakai. |
 | **Katalog & Unit** | Display status unit real-time (tersedia/disewa), filter jenis konsol (PS3, PS4, Playbox), dan toggle tarif (Weekday/Weekend). |
 | **Transaksi & Rental** | Booking unit, pemilihan durasi sewa (12/24 jam), denda keterlambatan dengan toleransi 1 jam dan tarif tetap Rp10.000/jam, serta riwayat pesanan pelanggan. |
 | **Role Owner** | Mengelola seluruh cabang, pengguna staf, unit, penyewaan, pelanggan, dan laporan keuangan per cabang termasuk denda yang sudah dibayar. |
@@ -50,6 +50,8 @@ ps_go/
 ├── .gitignore            # Daftar file/folder yang diabaikan oleh Git
 ├── index.php             # Beranda utama / Katalog unit & paket untuk pelanggan
 ├── login.php             # Halaman tampilan (UI) form Login
+├── lupa_password.php     # Permintaan tautan reset password melalui email
+├── reset_password.php    # Form password baru dengan token sekali pakai
 ├── logout.php            # Skrip penghapus session untuk Logout
 ├── register.php          # Halaman tampilan (UI) form Registrasi
 ├── README.md             # Dokumentasi utama proyek
@@ -77,6 +79,8 @@ ps_go/
 │
 ├── includes/             # TEMPLATE LAYOUT & MIDDLEWARE
 │   ├── auth.php          # Helper autentikasi (require_login, require_role, user_home_path)
+│   ├── password_policy.php # Validasi password bersama
+│   ├── password_reset_mailer.php # Pengiriman email reset melalui SMTP
 │   ├── header.php        # Head HTML, pemanggilan CSS Bootstrap & Navbar atas
 │   ├── footer.php        # Bagian bawah halaman & pemanggilan JavaScript Bootstrap
 │   ├── sidebar.php       # Menu navigasi samping untuk dashboard admin/pelanggan
@@ -85,7 +89,8 @@ ps_go/
 ├── modules/              # PEMROSESAN LOGIKA BACKEND (PROCESSORS)
 │   ├── auth/             # Pemrosesan Akun & Autentikasi
 │   │   ├── proses_login.php    # Validasi email/password, session_regenerate, set session
-│   │   └── proses_register.php # Validasi input form, hash password, INSERT user baru
+│   │   ├── proses_register.php # Validasi input form, hash password, INSERT user baru
+│   │   └── proses_lupa_password.php # Membuat token dan mengirim tautan reset
 │   └── sewa/             # Pemrosesan Bisnis Penyewaan
 │       └── proses_sewa.php     # Pemrosesan transaksi booking & pembuatan order
 │
@@ -139,6 +144,7 @@ ps_go/
 | **Bahasa Pemrograman** | PHP `>= 8.0` |
 | **Database Engine** | PostgreSQL `>= 13.0` (Default Port: `5432`) |
 | **Ekstensi PHP Wajib** | `pdo_pgsql`, `pgsql`, `openssl`, `mbstring` |
+| **Dependensi Email** | Composer dan PHPMailer untuk Gmail SMTP |
 
 ---
 
@@ -154,31 +160,51 @@ Sesuaikan kredensial `.env` sesuai dengan konfigurasi PostgreSQL lokal Anda:
 ```env
 DB_HOST=127.0.0.1
 DB_PORT=5432
-DB_NAME=db_rental
+DB_NAME=ps_go
 DB_USER=postgres
-DB_PASSWORD=password_postgres_anda
+DB_PASS=password_postgres_anda
 ```
 
 ### 2. Impor Skema Database
-Buat database bernama `db_rental` pada PostgreSQL (via pgAdmin / DBeaver / psql), lalu jalankan migrasi berurutan:
+Buat database bernama `ps_go` pada PostgreSQL (via pgAdmin / DBeaver / psql), lalu jalankan migrasi berurutan:
 ```bash
-psql -U postgres -d db_rental -f database/migrations/001_schema_awal.sql
-psql -U postgres -d db_rental -f database/migrations/002_alokasi_unit.sql
-psql -U postgres -d db_rental -f database/migrations/003_notifikasi.sql
-psql -U postgres -d db_rental -f database/migrations/004_hargatempat.sql
-psql -U postgres -d db_rental -f database/migrations/004_pembayaran_denda.sql
-psql -U postgres -d db_rental -f database/migrations/005_tarif_denda_tetap.sql
+psql -U postgres -d ps_go -f database/migrations/001_schema_awal.sql
+psql -U postgres -d ps_go -f database/migrations/002_alokasi_unit.sql
+psql -U postgres -d ps_go -f database/migrations/003_notifikasi.sql
+psql -U postgres -d ps_go -f database/migrations/004_hargatempat.sql
+psql -U postgres -d ps_go -f database/migrations/004_pembayaran_denda.sql
+psql -U postgres -d ps_go -f database/migrations/005_tarif_denda_tetap.sql
+psql -U postgres -d ps_go -f database/migrations/006_password_reset_tokens.sql
 ```
-Untuk database yang sudah memakai skema sebelumnya, jalankan `004_hargatempat.sql` untuk Google Login dan tarif sewa di tempat, `004_pembayaran_denda.sql` untuk pencatatan pembayaran denda, dan `005_tarif_denda_tetap.sql` untuk menyamakan tarif denda semua paket.
+Untuk database yang sudah memakai skema sebelumnya, jalankan migrasi yang belum diterapkan, termasuk `006_password_reset_tokens.sql` untuk fitur reset password.
 
-### 3. Aktifkan Ekstensi PostgreSQL pada PHP
+### 3. Pasang Dependensi dan Konfigurasi Email
+Jalankan Composer dari direktori utama:
+```bash
+composer install
+```
+
+Aktifkan verifikasi 2 langkah pada akun Gmail khusus aplikasi, lalu buat App Password. Isi `.env` dengan URL aplikasi dan pengaturan SMTP berikut (jangan commit `.env`):
+```env
+APP_URL=http://localhost:8000
+MAIL_HOST=smtp.gmail.com
+MAIL_PORT=587
+MAIL_USERNAME=alamat-gmail-anda@gmail.com
+MAIL_PASSWORD=app-password-tanpa-spasi
+MAIL_FROM_ADDRESS=alamat-gmail-anda@gmail.com
+MAIL_FROM_NAME=PS Rental
+```
+Jika memakai Apache/XAMPP, sesuaikan `APP_URL` dengan alamat lokal aplikasi, misalnya `http://localhost/ps_go`.
+Gunakan URL HTTPS saat aplikasi dipasang di server production. Admin tidak pernah melihat token reset; token dikirim hanya ke email pelanggan dan berlaku 15 menit.
+
+### 4. Aktifkan Ekstensi PostgreSQL pada PHP
 Pastikan baris berikut pada `php.ini` tidak diawali tanda titik koma (`;`):
 ```ini
 extension=pdo_pgsql
 extension=pgsql
 ```
 
-### 4. Jalankan Aplikasi
+### 5. Jalankan Aplikasi
 Jalankan lokal server via terminal di direktori utama:
 ```bash
 php -S localhost:8000

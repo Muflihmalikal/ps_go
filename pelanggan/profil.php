@@ -2,17 +2,10 @@
 
 require_once __DIR__ . '/../config/koneksi.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/password_policy.php';
 
 require_role(['pelanggan']);
 $idUser = (int) (current_user()['id_user'] ?? 0);
-
-const PROFIL_MIN_PASS       = 8;
-const PROFIL_MAKS_PASS_BYTE = 72;
-const PROFIL_PASS_UMUM = [
-    '12345678', '123456789', '1234567890', '87654321', '11111111', '00000000',
-    'password', 'password1', 'password123', 'qwertyui', 'qwerty123', 'abcd1234',
-    'admin123', 'iloveyou', 'kucing123', 'rahasia123',
-];
 
 if (!function_exists('normalisasi_no_wa')) {
     function normalisasi_no_wa(string $input): ?string
@@ -28,29 +21,6 @@ if (!function_exists('normalisasi_no_wa')) {
             $digit = '0' . $digit;
         }
         return preg_match('/^08[1-9]\d{7,10}$/', $digit) ? $digit : null;
-    }
-}
-
-function validasi_password_baru(string $baru, string $konf, string $email): void
-{
-    if (strlen($baru) < PROFIL_MIN_PASS) {
-        throw new InvalidArgumentException('Password baru minimal ' . PROFIL_MIN_PASS . ' karakter.');
-    }
-    if (strlen($baru) > PROFIL_MAKS_PASS_BYTE) {
-        throw new InvalidArgumentException('Password baru terlalu panjang (maksimal ' . PROFIL_MAKS_PASS_BYTE . ' karakter).');
-    }
-    if ($baru !== $konf) {
-        throw new InvalidArgumentException('Konfirmasi password baru tidak sama.');
-    }
-    $emailLower  = strtolower($email);
-    $bagianEmail = (string) strstr($emailLower, '@', true);
-    if (
-        in_array(strtolower($baru), PROFIL_PASS_UMUM, true)
-        || count(array_unique(str_split($baru))) === 1
-        || strtolower($baru) === $emailLower
-        || (strlen($bagianEmail) >= 5 && stripos($baru, $bagianEmail) !== false)
-    ) {
-        throw new InvalidArgumentException('Password terlalu mudah ditebak. Gunakan kombinasi yang lebih unik dan tidak memuat nama email Anda.');
     }
 }
 
@@ -116,8 +86,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
             validasi_password_baru($baru, $konf, (string) $akun['email']);
 
-            $pdo->prepare('UPDATE users SET password = :p WHERE id_user = :id')
-                ->execute(['p' => password_hash($baru, PASSWORD_DEFAULT), 'id' => $idUser]);
+            $updatePassword = $pdo->prepare(
+                'UPDATE users SET password = :p, auth_version = auth_version + 1 WHERE id_user = :id RETURNING auth_version'
+            );
+            $updatePassword->execute(['p' => password_hash($baru, PASSWORD_DEFAULT), 'id' => $idUser]);
+            $_SESSION['user']['auth_version'] = (int) $updatePassword->fetchColumn();
 
             try {
                 $pdo->prepare("INSERT INTO audit_log (id_user, aksi, tabel, id_target, ip) VALUES (:u, 'buat_password', 'users', :t, :ip)")
@@ -159,8 +132,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 throw new InvalidArgumentException('Password baru tidak boleh sama dengan password lama.');
             }
 
-            $pdo->prepare('UPDATE users SET password = :p WHERE id_user = :id')
-                ->execute(['p' => password_hash($baru, PASSWORD_DEFAULT), 'id' => $idUser]);
+            $updatePassword = $pdo->prepare(
+                'UPDATE users SET password = :p, auth_version = auth_version + 1 WHERE id_user = :id RETURNING auth_version'
+            );
+            $updatePassword->execute(['p' => password_hash($baru, PASSWORD_DEFAULT), 'id' => $idUser]);
+            $_SESSION['user']['auth_version'] = (int) $updatePassword->fetchColumn();
             rate_limit_reset($pdo, 'login', $kAkun);
 
             try {

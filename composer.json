@@ -1,0 +1,10 @@
+{
+    "name": "psgo/rental-management",
+    "description": "Aplikasi rental PlayStation PS Rental",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": ">=8.0",
+        "phpmailer/phpmailer": "^7.4.0"
+    }
+}

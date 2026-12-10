@@ -10,10 +10,15 @@ const LOGIN_JENDELA_DETIK     = 900;   // 15 menit
 const LOGIN_MAKS_PANJANG_PASS = 1024;
 
 /** Simpan pesan + email lama ke sesi, kembali ke halaman login. */
-function login_kembali(string $pesan, string $email): void
+function login_kembali(string $pesan, string $email, bool $tampilkanReset = false): void
 {
     $_SESSION['error']     = $pesan;
     $_SESSION['old_email'] = mb_substr($email, 0, 100);
+    if ($tampilkanReset) {
+        $_SESSION['show_forgot_password'] = true;
+    } else {
+        unset($_SESSION['show_forgot_password']);
+    }
     header('Location: ../../login.php');
     exit;
 }
@@ -54,7 +59,7 @@ if (
 
 try {
     $stmt = $pdo->prepare(
-        'SELECT id_user, nama, email, password, role, id_cabang, status_verifikasi,
+        'SELECT id_user, nama, email, password, role, id_cabang, status_verifikasi, auth_version,
                 CASE WHEN is_active THEN 1 ELSE 0 END AS aktif
            FROM users
           WHERE lower(email) = :email
@@ -78,7 +83,7 @@ try {
         if ($user && empty($user['password'])) {
             login_kembali('Akun ini terdaftar menggunakan Google. Silakan klik "Lanjutkan dengan Google".', $email);
         }
-        login_kembali('Email atau password salah.', $email);
+        login_kembali('Email atau password salah.', $email, true);
     }
 
     if ((int) $user['aktif'] !== 1) {
@@ -107,6 +112,7 @@ try {
         'role'              => $user['role'],
         'id_cabang'         => $user['id_cabang'],
         'status_verifikasi' => $user['status_verifikasi'],
+        'auth_version'      => (int) $user['auth_version'],
     ];
     // Kunci lama, dipertahankan untuk kode yang masih memakainya.
     $_SESSION['id_user']   = (int) $user['id_user'];

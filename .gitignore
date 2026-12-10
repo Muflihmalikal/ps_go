@@ -4,6 +4,7 @@
 !.env.example
 config/database_local.php
 config/env.php
+/vendor/
 
 # --- Unggahan pengguna (foto bukti bayar, jaminan) ---
 storage/

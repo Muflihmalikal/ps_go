@@ -9,7 +9,11 @@ if (is_logged_in()) {
 
 $error = $_SESSION['error'] ?? '';
 $oldEmail = $_SESSION['old_email'] ?? '';
-unset($_SESSION['error'], $_SESSION['old_email']);
+$showForgotPassword = !empty($_SESSION['show_forgot_password']);
+if ($showForgotPassword) {
+    $_SESSION['reset_email'] = $oldEmail;
+}
+unset($_SESSION['error'], $_SESSION['old_email'], $_SESSION['show_forgot_password']);
 ?>
 <!doctype html>
 <html lang="id">
@@ -108,6 +112,10 @@ unset($_SESSION['error'], $_SESSION['old_email']);
             <div class="alert alert-success" role="status">Pendaftaran berhasil. Silakan masuk menggunakan akun Anda.</div>
         <?php endif; ?>
 
+        <?php if (isset($_GET['password_reset'])): ?>
+            <div class="alert alert-success" role="status">Password berhasil direset. Silakan masuk dengan password baru.</div>
+        <?php endif; ?>
+
         <?php if ($error !== ''): ?>
             <div class="alert alert-danger" role="alert"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?></div>
         <?php endif; ?>
@@ -149,6 +157,9 @@ unset($_SESSION['error'], $_SESSION['old_email']);
                 <i class="bi bi-box-arrow-in-right me-2"></i> Masuk
             </button>
         </form>
+        <?php if ($showForgotPassword): ?>
+            <p class="text-center mt-3 mb-0"><a href="lupa_password.php" class="text-decoration-none">Lupa password?</a></p>
+        <?php endif; ?>
         <p class="text-center text-muted mt-4 mb-0">
             Belum punya akun? <a href="register.php" class="fw-semibold text-decoration-none">Daftar sekarang</a>
         </p>

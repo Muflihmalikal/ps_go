@@ -45,6 +45,7 @@ function auth_pastikan_sesi(): void
  * dan hanya tiap AUTH_CEK_ULANG_DETIK detik per sesi):
  *  - akun dihapus / dinonaktifkan -> sesi dikosongkan (pengguna dianggap logout)
  *  - peran, cabang, nama berubah   -> sesi ikut diperbarui
+ *  - password berubah             -> sesi lama dibatalkan
  * Bila database sedang bermasalah, sesi dibiarkan apa adanya.
  */
 function auth_segarkan_user(): void
@@ -66,7 +67,7 @@ function auth_segarkan_user(): void
     global $pdo;
     try {
         $stmt = $pdo->prepare(
-            'SELECT nama, email, role, id_cabang, status_verifikasi,
+            'SELECT nama, email, role, id_cabang, status_verifikasi, auth_version,
                     CASE WHEN is_active THEN 1 ELSE 0 END AS aktif
                FROM users
               WHERE id_user = :id'
@@ -84,11 +85,18 @@ function auth_segarkan_user(): void
         return;
     }
 
+    if ((int) ($_SESSION['user']['auth_version'] ?? 0) !== (int) $row['auth_version']) {
+        session_regenerate_id(true);
+        $_SESSION = ['error' => 'Password akun berubah. Silakan masuk kembali.'];
+        return;
+    }
+
     $_SESSION['user']['nama']              = $row['nama'];
     $_SESSION['user']['email']             = $row['email'];
     $_SESSION['user']['role']              = $row['role'];
     $_SESSION['user']['id_cabang']         = $row['id_cabang'];
     $_SESSION['user']['status_verifikasi'] = $row['status_verifikasi'];
+    $_SESSION['user']['auth_version']      = (int) $row['auth_version'];
     $_SESSION['user_role']                 = $row['role'];
     $_SESSION['user_name']                 = $row['nama'];
     $_SESSION['_user_dicek']               = time();

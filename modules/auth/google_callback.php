@@ -99,7 +99,7 @@ $nama = mb_substr($nama, 0, 100);
 
 try {
     $stmt = $pdo->prepare(
-        'SELECT id_user, nama, email, google_id, no_wa, role, id_cabang, status_verifikasi,
+        'SELECT id_user, nama, email, google_id, no_wa, role, id_cabang, status_verifikasi, auth_version,
                 CASE WHEN is_active THEN 1 ELSE 0 END AS aktif
            FROM users
           WHERE google_id = :gid OR lower(email) = :email
@@ -132,7 +132,7 @@ try {
         $insert = $pdo->prepare(
             "INSERT INTO users (nama, email, google_id, role, email_verified_at, last_login_at)
              VALUES (:nama, :email, :gid, 'pelanggan', now(), now())
-             RETURNING id_user, nama, email, no_wa, role, id_cabang, status_verifikasi"
+             RETURNING id_user, nama, email, no_wa, role, id_cabang, status_verifikasi, auth_version"
         );
         $insert->execute([
             'nama'  => $nama,
@@ -153,6 +153,7 @@ try {
         'role'              => $user['role'],
         'id_cabang'         => $user['id_cabang'],
         'status_verifikasi' => $user['status_verifikasi'],
+        'auth_version'      => (int) $user['auth_version'],
     ];
     $_SESSION['id_user']   = (int) $user['id_user'];
     $_SESSION['user_role'] = $user['role'];
