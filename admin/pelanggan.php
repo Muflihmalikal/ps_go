@@ -74,26 +74,35 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
         border-top: none;
         border-bottom: 1px solid #e9ecef;
         color: #8c98a4;
-        font-size: 0.72rem;
+        font-size: 0.68rem;
         font-weight: 700;
-        letter-spacing: 0.04em;
+        letter-spacing: 0.03em;
+        line-height: 1.25;
         text-transform: uppercase;
-        padding: 0.8rem 0.85rem;
-        white-space: nowrap;
+        padding: 0.75rem 0.5rem;
+        vertical-align: middle;
     }
     .pelanggan-table tbody td {
-        padding: 0.9rem 0.85rem;
+        padding: 0.85rem 0.5rem;
         border-bottom: 1px solid #f2f4f8;
         vertical-align: middle;
     }
     .pelanggan-table tbody tr:last-child td {
         border-bottom: none;
     }
+    .cust-truncate-box {
+        max-width: 145px;
+    }
+    @media (min-width: 1400px) {
+        .cust-truncate-box {
+            max-width: 185px;
+        }
+    }
     .tag-mini {
-        font-size: 0.65rem;
+        font-size: 0.62rem;
         font-weight: 700;
         letter-spacing: 0.03em;
-        padding: 0.22rem 0.55rem;
+        padding: 0.2rem 0.5rem;
         border-radius: 6px;
         text-transform: uppercase;
         display: inline-block;
@@ -144,7 +153,7 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                                     <th>Pelanggan</th>
                                     <th>No. WhatsApp</th>
                                     <th>Tanggal Daftar</th>
-                                    <th class="text-end">Aksi</th>
+                                    <th class="text-center">Aksi</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -157,13 +166,19 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                                 ?>
                                     <tr class="pending-row" data-search="<?= admin_escape($searchPending) ?>">
                                         <td>
-                                            <div class="mb-1">
-                                                <span class="tag-mini bg-warning-subtle text-warning-emphasis">Akun Baru</span>
+                                            <div class="cust-truncate-box">
+                                                <div class="mb-1">
+                                                    <span class="tag-mini bg-warning-subtle text-warning-emphasis">Akun Baru</span>
+                                                </div>
+                                                <div class="fw-bold text-dark text-truncate" title="<?= admin_escape($customer['nama']) ?>">
+                                                    <?= admin_escape($customer['nama']) ?>
+                                                </div>
+                                                <small class="text-muted d-block text-truncate" title="<?= admin_escape($customer['email']) ?>">
+                                                    <?= admin_escape($customer['email']) ?>
+                                                </small>
                                             </div>
-                                            <div class="fw-bold text-dark"><?= admin_escape($customer['nama']) ?></div>
-                                            <small class="text-muted"><?= admin_escape($customer['email']) ?></small>
                                         </td>
-                                        <td class="text-nowrap text-dark">
+                                        <td class="text-nowrap text-dark small">
                                             <?php if (!empty($customer['no_wa'])): ?>
                                                 <i class="bi bi-whatsapp text-success me-1"></i><?= admin_escape($customer['no_wa']) ?>
                                             <?php else: ?>
@@ -171,7 +186,7 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                                             <?php endif; ?>
                                         </td>
                                         <td class="text-muted small"><?= admin_escape(admin_format_datetime($customer['created_at'])) ?></td>
-                                        <td class="text-end text-nowrap">
+                                        <td class="text-center text-nowrap">
                                             <form method="post" class="d-inline">
                                                 <?= csrf_field() ?>
                                                 <?php if ($branchId): ?><input type="hidden" name="branch_id" value="<?= $branchId ?>"><?php endif; ?>
@@ -199,6 +214,7 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
         </section>
     </div>
 
+    <!-- KOLOM KANAN: STATISTIK PELANGGAN -->
     <div class="col-12 col-xl-6">
         <section class="card border-0 shadow-sm rounded-4 h-100">
             <div class="card-body p-3 p-md-4 d-flex flex-column">
@@ -245,17 +261,23 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                                 ?>
                                     <tr class="cust-row" data-search="<?= admin_escape($searchCust) ?>">
                                         <td>
-                                            <div class="mb-1">
-                                                <span class="tag-mini <?= $hasTx ? 'bg-primary-subtle text-primary' : 'bg-secondary-subtle text-secondary-emphasis' ?>">
-                                                    <?= $hasTx ? 'Member Aktif' : 'Pelanggan Baru' ?>
-                                                </span>
+                                            <div class="cust-truncate-box">
+                                                <div class="mb-1">
+                                                    <span class="tag-mini <?= $hasTx ? 'bg-primary-subtle text-primary' : 'bg-secondary-subtle text-secondary-emphasis' ?>">
+                                                        <?= $hasTx ? 'Member Aktif' : 'Pelanggan Baru' ?>
+                                                    </span>
+                                                </div>
+                                                <div class="fw-bold text-dark text-truncate" title="<?= admin_escape($customer['nama']) ?>">
+                                                    <?= admin_escape($customer['nama']) ?>
+                                                </div>
+                                                <small class="text-muted d-block text-truncate" title="<?= admin_escape($customer['email']) ?>">
+                                                    <?= admin_escape($customer['email']) ?>
+                                                </small>
                                             </div>
-                                            <div class="fw-bold text-dark"><?= admin_escape($customer['nama']) ?></div>
-                                            <small class="text-muted"><?= admin_escape($customer['email']) ?></small>
                                         </td>
                                         <td class="text-center fw-bold text-dark"><?= (int)$customer['jumlah_transaksi'] ?></td>
-                                        <td class="text-end text-nowrap fw-bold text-primary"><?= admin_money($customer['total_pengeluaran']) ?></td>
-                                        <td class="text-end text-nowrap text-muted small"><?= admin_escape(admin_format_datetime($customer['transaksi_terakhir'])) ?></td>
+                                        <td class="text-end text-nowrap fw-bold text-primary small"><?= admin_money($customer['total_pengeluaran']) ?></td>
+                                        <td class="text-end text-muted small"><?= admin_escape(admin_format_datetime($customer['transaksi_terakhir'])) ?></td>
                                     </tr>
                                 <?php endforeach; ?>
                                 <tr id="emptyCustRow" class="d-none">
