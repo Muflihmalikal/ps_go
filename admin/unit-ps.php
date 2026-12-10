@@ -16,7 +16,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $action = (string)($_POST['action'] ?? '');
     try {
-        // 1. SIMPAN / UBAH PAKET & UNIT
         if ($action === 'save_package') {
             $packageId   = filter_var($_POST['id_paket'] ?? 0, FILTER_VALIDATE_INT) ?: 0;
             $isUpdate    = $packageId > 0;
@@ -47,7 +46,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new InvalidArgumentException('Badge, deskripsi, atau tag highlight paket tidak valid.');
             }
 
-            // Cek duplikasi kode paket di cabang yang sama
             $duplicate = $pdo->prepare(
                 'SELECT 1 FROM paket_sewa WHERE id_cabang = :branch AND kode_paket = :code AND id_paket <> :id LIMIT 1'
             );
@@ -65,7 +63,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            // Validasi khusus berdasarkan kategori (combo vs non-combo sesuai 002_alokasi_unit.sql)
             $comboComponents = [];
             $stockToAdd = 0;
             $roomPrefix = 'Unit';
@@ -159,7 +156,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $packageId = (int)$save->fetchColumn();
             }
 
-            // Sinkronisasi komponen jika Combo, atau tambah unit fisik jika Non-Combo
             if ($category === 'combo') {
                 $pdo->prepare('DELETE FROM paket_komponen WHERE id_paket_parent = :id')
                     ->execute(['id' => $packageId]);
@@ -179,7 +175,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ]);
                 }
             } else {
-                // Bersihkan relasi komponen jika sebelumnya pernah bertipe combo
                 $pdo->prepare('DELETE FROM paket_komponen WHERE id_paket_parent = :id')
                     ->execute(['id' => $packageId]);
 
@@ -207,7 +202,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->commit();
             admin_flash($isUpdate ? 'Data paket & unit berhasil diperbarui.' : 'Paket / unit baru berhasil ditambahkan.');
 
-            // 2. TAMBAH STOK UNIT FISIK CEPAT DARI MODAL KELOLA UNIT
         } elseif ($action === 'add_units') {
             $packageId  = filter_var($_POST['id_paket'] ?? 0, FILTER_VALIDATE_INT);
             $stockToAdd = filter_var($_POST['stok_tambah'] ?? 0, FILTER_VALIDATE_INT);
@@ -251,7 +245,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->commit();
             admin_flash($stockToAdd . ' unit baru berhasil ditambahkan.');
 
-            // 3. UBAH STATUS UNIT FISIK (TERSEDIA / MAINTENANCE / RUSAK)
         } elseif ($action === 'unit_status') {
             $unitId = filter_var($_POST['id_unit'] ?? 0, FILTER_VALIDATE_INT);
             $status = (string)($_POST['status_unit'] ?? '');
@@ -277,7 +270,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             admin_flash('Status fisik unit berhasil diperbarui.');
 
-            // 4. UBAH OVERRIDE STATUS PAKET (AKTIF / MAINTENANCE)
         } elseif ($action === 'package_status') {
             $packageId = filter_var($_POST['id_paket'] ?? 0, FILTER_VALIDATE_INT);
             $override  = (string)($_POST['override_status'] ?? '');
@@ -288,14 +280,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $save->execute(['status' => $override, 'id' => $packageId, 'branch' => $branchId]);
             admin_flash('Status ketersediaan paket diperbarui.');
 
-            // 5. HAPUS / NONAKTIFKAN PAKET
         } elseif ($action === 'delete_package') {
             $packageId = filter_var($_POST['id_paket'] ?? 0, FILTER_VALIDATE_INT);
             if (!$packageId) {
                 throw new InvalidArgumentException('ID paket tidak valid.');
             }
 
-            // Pastikan tidak ada penyewaan aktif atau unit sedang disewa
             $activeRent = $pdo->prepare(
                 "SELECT 1 FROM penyewaan
                  WHERE id_paket = :id AND id_cabang = :branch
@@ -315,7 +305,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new InvalidArgumentException('Masih ada unit fisik pada paket ini yang berstatus disewa.');
             }
 
-            // Cek apakah pernah dipakai di riwayat transaksi atau menjadi bagian dari paket combo lain
             $hasHistory = $pdo->prepare('SELECT 1 FROM penyewaan WHERE id_paket = :id LIMIT 1');
             $hasHistory->execute(['id' => $packageId]);
 
@@ -323,7 +312,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $usedInCombo->execute(['id' => $packageId]);
 
             if ($hasHistory->fetchColumn() || $usedInCombo->fetchColumn()) {
-                // Soft-delete agar integritas riwayat transaksi tetap terjaga
                 $pdo->prepare('UPDATE paket_sewa SET is_active = FALSE WHERE id_paket = :id AND id_cabang = :branch')
                     ->execute(['id' => $packageId, 'branch' => $branchId]);
                 admin_flash('Paket dinonaktifkan dari katalog (riwayat transaksi tetap tersimpan).');
@@ -352,7 +340,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-// AMBIL DATA STATISTIK, KATALOG PAKET, UNIT FISIK, & KOMPONEN COMBO
 $packages         = [];
 $unitsByPackage   = [];
 $componentOptions = [];
@@ -374,7 +361,6 @@ if ($branchId) {
     $pkgCount->execute(['branch' => $branchId]);
     $stats['total_paket'] = (int)$pkgCount->fetchColumn();
 
-    // Query utama menggabungkan stok fisik (unit_ps), stok real-time (v_stok_paket), dan komponen combo
     $list = $pdo->prepare(
         "SELECT p.*,
                 COALESCE(v.stok_tersedia, 0) AS stok_tersedia_realtime,
@@ -401,7 +387,6 @@ if ($branchId) {
     $list->execute(['branch' => $branchId]);
     $packages = $list->fetchAll();
 
-    // Daftar unit fisik dikelompokkan berdasarkan id_paket
     $unitList = $pdo->prepare(
         'SELECT id_unit, id_paket, kode_barcode, nama_unit_ruang, status_unit, catatan_kondisi
          FROM unit_ps
@@ -413,7 +398,6 @@ if ($branchId) {
         $unitsByPackage[(int)$u['id_paket']][] = $u;
     }
 
-    // Pilihan paket non-combo untuk menyusun paket combo
     $compStmt = $pdo->prepare(
         "SELECT id_paket, kode_paket, nama_paket, kategori
          FROM paket_sewa
@@ -431,12 +415,11 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
     <div class="alert alert-warning rounded-4"><?= admin_escape($branchError) ?></div>
 <?php else: ?>
 
-    <!-- SUMMARY CARDS (Struktur dari unit-ps.html) -->
     <div class="row g-3 mb-4">
         <div class="col-6 col-lg-3">
             <div class="stat st-kuning">
                 <div>
-                    <small>TOTAL UNIT &amp; PAKET</small>
+                    <small>TOTAL UNIT & PAKET</small>
                     <h3 id="statTotalUnit"><?= (int)$stats['total'] ?> <span class="fs-6 fw-normal text-muted">/ <?= (int)$stats['total_paket'] ?> Paket</span></h3>
                 </div>
                 <span class="ico"><i class="bi bi-boxes"></i></span>
@@ -476,7 +459,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         <div class="card-body p-3 p-md-4">
             <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
                 <div>
-                    <h5 class="fw-bold text-dark m-0">Daftar Unit Konsol &amp; Combo Paket</h5>
+                    <h5 class="fw-bold text-dark m-0">Daftar Unit Konsol & Combo Paket</h5>
                     <small class="text-muted">Kelola tipe konsol, kelengkapan, stok unit, serta tarif sewa</small>
                 </div>
                 <button type="button" class="btn btn-primary rounded-pill px-3 shadow-sm fw-bold" id="btnTambahUnit" data-bs-toggle="modal" data-bs-target="#modalUnitForm">
@@ -484,7 +467,6 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                 </button>
             </div>
 
-            <!-- Filter Chips Kategori -->
             <div class="d-flex flex-wrap gap-2 mb-3" id="filterKategori">
                 <button type="button" class="chip btn-filter active" data-kat="all">Semua Unit</button>
                 <button type="button" class="chip btn-filter" data-kat="ps4">PlayStation 4</button>
@@ -494,7 +476,6 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                 <button type="button" class="chip btn-filter" data-kat="tv">TV LED Only</button>
             </div>
 
-            <!-- Tab Status, Pencarian, & Switch Weekend -->
             <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                 <ul class="nav nav-pills gap-1 flex-wrap" id="tabStatusUnit">
                     <li class="nav-item"><button type="button" class="nav-link active py-1 px-3 small" data-st="all">Semua</button></li>
@@ -514,12 +495,11 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                 </div>
             </div>
 
-            <!-- Tabel Paket & Unit -->
             <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0" id="tabelUnit">
                     <thead class="table-light text-muted">
                         <tr>
-                            <th>Unit &amp; Model</th>
+                            <th>Unit & Model</th>
                             <th>Kelengkapan</th>
                             <th class="text-end">Tarif 12 Jam <span class="badge bg-primary-subtle text-primary label-tarif-mode">Weekday</span></th>
                             <th class="text-end">Tarif 24 Jam <span class="badge bg-primary-subtle text-primary label-tarif-mode">Weekday</span></th>
@@ -633,14 +613,13 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                 </table>
             </div>
 
-            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3 pt-2">
                 <small class="text-muted" id="infoHal"></small>
                 <ul class="pagination pagination-sm mb-0" id="paging"></ul>
             </div>
         </div>
     </div>
 
-    <!-- MODAL 1: FORM CRUD UNIT / PAKET (TAMBAH & EDIT - dari unit-ps.html) -->
     <div class="modal fade" id="modalUnitForm" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-lg">
             <div class="modal-content rounded-4 border-0">
@@ -711,7 +690,6 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                                 </div>
                             </div>
 
-                            <!-- TARIF WEEKEND -->
                             <div class="col-md-6">
                                 <div class="p-3 bg-light rounded-3 border">
                                     <span class="badge bg-warning text-dark mb-2">Tarif Weekend (Jumat - Minggu)</span>
@@ -726,7 +704,6 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                                 </div>
                             </div>
 
-                            <!-- BAGIAN UNIT FISIK (Untuk Kategori Non-Combo) -->
                             <div class="col-12" id="secNonCombo">
                                 <div class="row g-3">
                                     <div class="col-md-6">
@@ -741,7 +718,6 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                                 </div>
                             </div>
 
-                            <!-- BAGIAN KOMPONEN COMBO (Sesuai 002_alokasi_unit.sql) -->
                             <div class="col-12 d-none" id="secCombo">
                                 <div class="p-3 bg-primary bg-opacity-10 border border-primary-subtle rounded-3">
                                     <div class="d-flex justify-content-between align-items-center mb-2">
@@ -782,7 +758,6 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         </div>
     </div>
 
-    <!-- MODAL 2: KELOLA UNIT FISIK & BARCODE PER PAKET -->
     <div class="modal fade" id="modalKelolaUnit" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-lg">
             <div class="modal-content rounded-4 border-0">
@@ -814,7 +789,6 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                         </div>
                     </form>
 
-                    <!-- Daftar Unit Fisik -->
                     <div class="table-responsive">
                         <table class="table table-sm table-hover align-middle mb-0">
                             <thead class="table-light">
@@ -828,6 +802,10 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                             <tbody id="kuTbody"></tbody>
                         </table>
                     </div>
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3 pt-2 d-none" id="kuFooterPaging">
+                        <small class="text-muted" id="kuInfoHal"></small>
+                        <ul class="pagination pagination-sm mb-0" id="kuPaging"></ul>
+                    </div>
                 </div>
                 <div class="modal-footer border-0 pt-0">
                     <button type="button" class="btn btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Tutup</button>
@@ -836,7 +814,6 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         </div>
     </div>
 
-    <!-- MODAL 3: KONFIRMASI HAPUS UNIT / PAKET (dari unit-ps.html) -->
     <div class="modal fade" id="modalHapusUnit" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-sm">
             <div class="modal-content rounded-4 border-0">
@@ -867,7 +844,50 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         const returnUrl = <?= json_encode($returnUrl) ?>;
         const csrfHtml = <?= json_encode(csrf_field()) ?>;
 
-        // 1. FILTER KATEGORI, STATUS TAB, PENCARIAN, & PAGINATION
+        function createPageItem(label, targetPage, onSelect, disabled = false, active = false) {
+            const li = document.createElement('li');
+            li.className = 'page-item' + (disabled ? ' disabled' : '') + (active ? ' active' : '');
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'page-link';
+            btn.textContent = label;
+            if (!disabled && !active && targetPage !== null) {
+                btn.addEventListener('click', () => onSelect(targetPage));
+            }
+            li.appendChild(btn);
+            return li;
+        }
+
+        function renderPaginationControls(pagingEl, currentPage, totalPages, onSelect) {
+            pagingEl.innerHTML = '';
+            if (totalPages <= 1) return;
+
+            pagingEl.appendChild(createPageItem('«', currentPage - 1, onSelect, currentPage === 1));
+
+            const startPage = Math.max(1, currentPage - 2);
+            const endPage = Math.min(totalPages, currentPage + 2);
+
+            if (startPage > 1) {
+                pagingEl.appendChild(createPageItem('1', 1, onSelect, false, currentPage === 1));
+                if (startPage > 2) {
+                    pagingEl.appendChild(createPageItem('...', null, onSelect, true));
+                }
+            }
+
+            for (let p = startPage; p <= endPage; p++) {
+                pagingEl.appendChild(createPageItem(String(p), p, onSelect, false, p === currentPage));
+            }
+
+            if (endPage < totalPages) {
+                if (endPage < totalPages - 1) {
+                    pagingEl.appendChild(createPageItem('...', null, onSelect, true));
+                }
+                pagingEl.appendChild(createPageItem(String(totalPages), totalPages, onSelect, false, currentPage === totalPages));
+            }
+
+            pagingEl.appendChild(createPageItem('»', currentPage + 1, onSelect, currentPage === totalPages));
+        }
+
         const allRows = Array.from(document.querySelectorAll('#tbodyUnit tr.pkg-row'));
         const emptyRow = document.getElementById('emptyFilterRow');
         const infoHal = document.getElementById('infoHal');
@@ -876,7 +896,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         let activeKat = 'all';
         let activeStatus = 'all';
         let currentPage = 1;
-        const perPage = 10;
+        const perPage = 5;
 
         function renderTable() {
             const q = (searchInput?.value || '').trim().toLowerCase();
@@ -901,28 +921,15 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                 emptyRow.classList.toggle('d-none', totalItems > 0);
             }
             if (infoHal) {
-                infoHal.textContent = totalItems === 0 ?
-                    'Menampilkan 0 data' :
-                    `Menampilkan ${startIdx + 1}–${Math.min(endIdx, totalItems)} dari ${totalItems} paket`;
+                infoHal.textContent = totalItems === 0
+                    ? 'Menampilkan 0 data'
+                    : `Menampilkan ${startIdx + 1}–${Math.min(endIdx, totalItems)} dari ${totalItems} paket`;
             }
             if (pagingEl) {
-                pagingEl.innerHTML = '';
-                if (totalPages > 1) {
-                    for (let p = 1; p <= totalPages; p++) {
-                        const li = document.createElement('li');
-                        li.className = 'page-item' + (p === currentPage ? ' active' : '');
-                        const btn = document.createElement('button');
-                        btn.type = 'button';
-                        btn.className = 'page-link';
-                        btn.textContent = p;
-                        btn.addEventListener('click', () => {
-                            currentPage = p;
-                            renderTable();
-                        });
-                        li.appendChild(btn);
-                        pagingEl.appendChild(li);
-                    }
-                }
+                renderPaginationControls(pagingEl, currentPage, totalPages, (page) => {
+                    currentPage = page;
+                    renderTable();
+                });
             }
         }
 
@@ -953,7 +960,6 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
 
         renderTable();
 
-        // 2. SAKELAR TARIF WEEKEND AJA
         const checkWeekend = document.getElementById('checkWeekend');
         checkWeekend?.addEventListener('change', () => {
             const isWn = checkWeekend.checked;
@@ -966,7 +972,6 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
             });
         });
 
-        // 3. LOGIKA FORM MODAL TAMBAH / EDIT PAKET (COMBO VS NON-COMBO)
         const selKategori = document.getElementById('uKategori');
         const secNonCombo = document.getElementById('secNonCombo');
         const secCombo = document.getElementById('secCombo');
@@ -1027,7 +1032,6 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         }
         selKategori?.addEventListener('change', toggleCategorySection);
 
-        // Tombol Tambah Baru
         document.getElementById('btnTambahUnit')?.addEventListener('click', () => {
             document.getElementById('modalUnitTitle').innerHTML = '<i class="bi bi-box-seam text-primary me-2"></i>Tambah Unit / Paket Baru';
             document.getElementById('unitIdInput').value = '0';
@@ -1039,7 +1043,6 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
             toggleCategorySection();
         });
 
-        // Tombol Edit Paket
         document.querySelectorAll('.btn-edit-paket').forEach(btn => {
             btn.addEventListener('click', () => {
                 const tr = btn.closest('tr');
@@ -1072,32 +1075,41 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
             });
         });
 
-        // 4. MODAL KELOLA UNIT FISIK & BARCODE
-        document.querySelectorAll('.btn-kelola-unit').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const tr = btn.closest('tr');
-                const pkgId = tr.dataset.id;
-                document.getElementById('kuNamaPaket').textContent = tr.dataset.nama;
-                document.getElementById('kuAddPaketId').value = pkgId;
+        let kuCurrentUnits = [];
+        let kuCurrentPage = 1;
+        const KU_PER_PAGE = 5;
 
-                const tbody = document.getElementById('kuTbody');
-                tbody.innerHTML = '';
-                const units = unitsByPackage[pkgId] || [];
+        function renderKelolaUnitTable() {
+            const tbody = document.getElementById('kuTbody');
+            const footerEl = document.getElementById('kuFooterPaging');
+            const infoEl = document.getElementById('kuInfoHal');
+            const pagingModalEl = document.getElementById('kuPaging');
 
-                if (units.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-3">Belum ada unit fisik terdaftar pada paket ini.</td></tr>';
-                    return;
-                }
+            tbody.innerHTML = '';
+            const totalItems = kuCurrentUnits.length;
 
-                units.forEach(u => {
-                    const row = document.createElement('tr');
-                    const badgeClass = u.status_unit === 'tersedia' ?
-                        'bg-success' :
-                        (u.status_unit === 'disewa' ? 'bg-primary' : 'bg-danger');
+            if (totalItems === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-3">Belum ada unit fisik terdaftar pada paket ini.</td></tr>';
+                footerEl?.classList.add('d-none');
+                return;
+            }
 
-                    let actionCell = '<span class="text-muted small">Sedang disewa pelanggan</span>';
-                    if (u.status_unit !== 'disewa') {
-                        actionCell = `
+            footerEl?.classList.remove('d-none');
+            const totalPages = Math.max(1, Math.ceil(totalItems / KU_PER_PAGE));
+            if (kuCurrentPage > totalPages) kuCurrentPage = totalPages;
+
+            const startIdx = (kuCurrentPage - 1) * KU_PER_PAGE;
+            const endIdx = startIdx + KU_PER_PAGE;
+
+            kuCurrentUnits.slice(startIdx, endIdx).forEach(u => {
+                const row = document.createElement('tr');
+                const badgeClass = u.status_unit === 'tersedia'
+                    ? 'bg-success'
+                    : (u.status_unit === 'disewa' ? 'bg-primary' : 'bg-danger');
+
+                let actionCell = '<span class="text-muted small">Sedang disewa pelanggan</span>';
+                if (u.status_unit !== 'disewa') {
+                    actionCell = `
                         <form method="post" action="${returnUrl}" class="d-flex gap-1 align-items-center">
                             ${csrfHtml}
                             <input type="hidden" name="action" value="unit_status">
@@ -1110,20 +1122,41 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                             <button type="submit" class="btn btn-sm btn-outline-primary">Simpan</button>
                         </form>
                     `;
-                    }
+                }
 
-                    row.innerHTML = `
+                row.innerHTML = `
                     <td class="fw-semibold">${u.kode_barcode}</td>
                     <td>${u.nama_unit_ruang}</td>
                     <td><span class="badge ${badgeClass} rounded-pill">${u.status_unit.toUpperCase()}</span></td>
                     <td>${actionCell}</td>
                 `;
-                    tbody.appendChild(row);
+                tbody.appendChild(row);
+            });
+
+            if (infoEl) {
+                infoEl.textContent = `Menampilkan ${startIdx + 1}–${Math.min(endIdx, totalItems)} dari ${totalItems} unit`;
+            }
+            if (pagingModalEl) {
+                renderPaginationControls(pagingModalEl, kuCurrentPage, totalPages, (page) => {
+                    kuCurrentPage = page;
+                    renderKelolaUnitTable();
                 });
+            }
+        }
+
+        document.querySelectorAll('.btn-kelola-unit').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const tr = btn.closest('tr');
+                const pkgId = tr.dataset.id;
+                document.getElementById('kuNamaPaket').textContent = tr.dataset.nama;
+                document.getElementById('kuAddPaketId').value = pkgId;
+
+                kuCurrentUnits = unitsByPackage[pkgId] || [];
+                kuCurrentPage = 1;
+                renderKelolaUnitTable();
             });
         });
 
-        // 5. MODAL KONFIRMASI HAPUS PAKET
         document.querySelectorAll('.btn-hapus-paket').forEach(btn => {
             btn.addEventListener('click', () => {
                 const tr = btn.closest('tr');
