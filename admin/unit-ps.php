@@ -39,11 +39,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($code === '' || strlen($code) > 50 || !preg_match('/^[A-Z0-9._-]+$/', $code)) {
                 throw new InvalidArgumentException('Kode paket wajib diisi (maksimal 50 karakter; gunakan huruf kapital, angka, titik, atau tanda hubung).');
             }
-            if ($name === '' || strlen($name) > 100 || !in_array($category, ['ps3', 'ps4', 'ps5', 'combo', 'tv'], true)) {
+            if ($name === '' || strlen($name) > 100 || !in_array($category, ['ps3', 'ps4', 'ps5', 'playbox', 'combo', 'tv'], true)) {
                 throw new InvalidArgumentException('Nama dan kategori paket wajib diisi dengan benar.');
             }
             if ($badge === '' || strlen($badge) > 50 || strlen($highlight) > 100 || $description === '') {
                 throw new InvalidArgumentException('Badge, deskripsi, atau tag highlight paket tidak valid.');
+            }
+
+            $tarifDitempat = [];
+            if ($category === 'combo') {
+                $rawDt  = is_array($_POST['tarif_ditempat'] ?? null) ? $_POST['tarif_ditempat'] : [];
+                $dt1Raw = trim((string)($rawDt[1] ?? ''));
+                $dt3Raw = trim((string)($rawDt[3] ?? ''));
+
+                $dt1 = $dt1Raw === '' ? null : filter_var($dt1Raw, FILTER_VALIDATE_INT);
+                $dt3 = $dt3Raw === '' ? null : filter_var($dt3Raw, FILTER_VALIDATE_INT);
+
+                if ($dt1 === false || ($dt1 !== null && ($dt1 < 1 || $dt1 > 10000000))) {
+                    throw new InvalidArgumentException('Tarif sewa di tempat per jam (1 jam) tidak valid.');
+                }
+                if ($dt3 === false || ($dt3 !== null && ($dt3 < 1 || $dt3 > 10000000))) {
+                    throw new InvalidArgumentException('Tarif paket 3 jam sewa di tempat tidak valid.');
+                }
+                if ($dt1 === null && $dt3 !== null) {
+                    throw new InvalidArgumentException('Tarif per jam (1 jam) wajib diisi jika ingin mengatur tarif paket 3 jam.');
+                }
+                if ($dt1 !== null) {
+                    $tarifDitempat[1] = $dt1;
+                    if ($dt3 !== null) {
+                        if ($dt3 < $dt1) {
+                            throw new InvalidArgumentException('Harga paket 3 jam tidak boleh lebih murah dari tarif 1 jam.');
+                        }
+                        if ($dt3 > $dt1 * 3) {
+                            throw new InvalidArgumentException('Harga paket 3 jam tidak boleh lebih mahal dari 3x tarif per jam.');
+                        }
+                        $tarifDitempat[3] = $dt3;
+                    }
+                }
             }
 
             $duplicate = $pdo->prepare(
@@ -174,8 +206,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'qty'    => $qty,
                     ]);
                 }
+
+                $pdo->prepare('DELETE FROM tarif_ditempat WHERE id_paket = :id')
+                    ->execute(['id' => $packageId]);
+
+                if ($tarifDitempat) {
+                    $insTarifDt = $pdo->prepare(
+                        'INSERT INTO tarif_ditempat (id_paket, durasi_jam, harga) VALUES (:id, :jam, :harga)'
+                    );
+                    foreach ($tarifDitempat as $jam => $harga) {
+                        $insTarifDt->execute([
+                            'id'    => $packageId,
+                            'jam'   => $jam,
+                            'harga' => $harga,
+                        ]);
+                    }
+                }
             } else {
                 $pdo->prepare('DELETE FROM paket_komponen WHERE id_paket_parent = :id')
+                    ->execute(['id' => $packageId]);
+                $pdo->prepare('DELETE FROM tarif_ditempat WHERE id_paket = :id')
                     ->execute(['id' => $packageId]);
 
                 if ($stockToAdd > 0) {
@@ -369,7 +419,9 @@ if ($branchId) {
                 COUNT(u.id_unit) FILTER (WHERE u.status_unit = 'disewa') AS unit_disewa,
                 COUNT(u.id_unit) FILTER (WHERE u.status_unit IN ('maintenance', 'rusak')) AS unit_perbaikan,
                 comp.komponen_teks,
-                COALESCE(comp.komponen_json, '[]') AS komponen_json
+                COALESCE(comp.komponen_json, '[]') AS komponen_json,
+                COALESCE(dt.tarif_dt_1j, 0) AS tarif_dt_1j,
+                COALESCE(dt.tarif_dt_3j, 0) AS tarif_dt_3j
          FROM paket_sewa p
          LEFT JOIN v_stok_paket v ON v.id_paket = p.id_paket
          LEFT JOIN unit_ps u ON u.id_paket = p.id_paket
@@ -380,8 +432,14 @@ if ($branchId) {
              JOIN paket_sewa cp ON cp.id_paket = pk.id_paket_child
              WHERE pk.id_paket_parent = p.id_paket
          ) comp ON TRUE
+         LEFT JOIN LATERAL (
+             SELECT MAX(harga) FILTER (WHERE durasi_jam = 1) AS tarif_dt_1j,
+                    MAX(harga) FILTER (WHERE durasi_jam = 3) AS tarif_dt_3j
+             FROM tarif_ditempat td
+             WHERE td.id_paket = p.id_paket
+         ) dt ON TRUE
          WHERE p.id_cabang = :branch AND p.is_active = TRUE
-         GROUP BY p.id_paket, v.stok_tersedia, comp.komponen_teks, comp.komponen_json
+         GROUP BY p.id_paket, v.stok_tersedia, comp.komponen_teks, comp.komponen_json, dt.tarif_dt_1j, dt.tarif_dt_3j
          ORDER BY p.kategori, p.nama_paket"
     );
     $list->execute(['branch' => $branchId]);
@@ -454,7 +512,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         </div>
     </div>
 
-    <!-- MAIN CRUD CARD (Struktur dari unit-ps.html) -->
+    <!-- MAIN CRUD CARD -->
     <div class="card border-0 shadow-sm rounded-4">
         <div class="card-body p-3 p-md-4">
             <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
@@ -471,6 +529,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                 <button type="button" class="chip btn-filter active" data-kat="all">Semua Unit</button>
                 <button type="button" class="chip btn-filter" data-kat="ps4">PlayStation 4</button>
                 <button type="button" class="chip btn-filter" data-kat="ps3">PlayStation 3</button>
+                <button type="button" class="chip btn-filter" data-kat="playbox">PlayBox</button>
                 <button type="button" class="chip btn-filter" data-kat="combo">Paket Playbox + TV LED</button>
                 <button type="button" class="chip btn-filter" data-kat="ps5">PlayStation 5</button>
                 <button type="button" class="chip btn-filter" data-kat="tv">TV LED Only</button>
@@ -539,6 +598,8 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                                     data-wk24="<?= (float)$pkg['harga_wk_24h'] ?>"
                                     data-wn12="<?= (float)$pkg['harga_wn_12h'] ?>"
                                     data-wn24="<?= (float)$pkg['harga_wn_24h'] ?>"
+                                    data-dt1="<?= (float)$pkg['tarif_dt_1j'] ?>"
+                                    data-dt3="<?= (float)$pkg['tarif_dt_3j'] ?>"
                                     data-override="<?= admin_escape($pkg['override_status']) ?>"
                                     data-status-filter="<?= $rowStatus ?>"
                                     data-komponen="<?= admin_escape($pkg['komponen_json']) ?>"
@@ -549,8 +610,18 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                                             <small class="text-muted fw-semibold"><?= admin_escape($pkg['kode_paket']) ?></small>
                                         </div>
                                         <div class="fw-bold text-dark"><?= admin_escape($pkg['nama_paket']) ?></div>
-                                        <?php if ($isCombo && $pkg['komponen_teks']): ?>
-                                            <small class="text-primary d-block mt-1"><i class="bi bi-diagram-3 me-1"></i>Komponen: <?= admin_escape($pkg['komponen_teks']) ?></small>
+                                        <?php if ($isCombo): ?>
+                                            <?php if ($pkg['komponen_teks']): ?>
+                                                <small class="text-primary d-block mt-1"><i class="bi bi-diagram-3 me-1"></i>Komponen: <?= admin_escape($pkg['komponen_teks']) ?></small>
+                                            <?php endif; ?>
+                                            <?php if ((float)$pkg['tarif_dt_1j'] > 0): ?>
+                                                <small class="text-success d-block mt-1">
+                                                    <i class="bi bi-shop me-1"></i>Di Tempat: <strong><?= admin_money($pkg['tarif_dt_1j']) ?>/jam</strong>
+                                                    <?= (float)$pkg['tarif_dt_3j'] > 0 ? ' · Paket 3j: <strong>' . admin_money($pkg['tarif_dt_3j']) . '</strong>' : '' ?>
+                                                </small>
+                                            <?php else: ?>
+                                                <small class="text-muted d-block mt-1"><i class="bi bi-shop me-1"></i>Di Tempat: Belum diatur</small>
+                                            <?php endif; ?>
                                         <?php endif; ?>
                                     </td>
                                     <td class="text-wrap" style="max-width: 280px;">
@@ -651,6 +722,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                                     <option value="ps4">PlayStation 4</option>
                                     <option value="ps3">PlayStation 3</option>
                                     <option value="ps5">PlayStation 5</option>
+                                    <option value="playbox">PlayBox</option>
                                     <option value="combo">Paket Playbox + TV LED (Combo)</option>
                                     <option value="tv">TV LED Only</option>
                                 </select>
@@ -730,6 +802,28 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                                         </button>
                                     </div>
                                     <div id="daftarKomponenCombo" class="d-flex flex-column gap-2"></div>
+
+                                    <hr class="my-3 border-primary-subtle">
+                                    <div>
+                                        <span class="fw-bold text-dark small d-block mb-1">
+                                            <i class="bi bi-shop text-primary me-1"></i>Tarif Sewa Di Tempat (Khusus Paket Combo)
+                                        </span>
+                                        <small class="text-muted d-block mb-2">
+                                            Kosongkan jika paket ini hanya untuk Take Away / Delivery (12 &amp; 24 jam).
+                                        </small>
+                                        <div class="row g-2">
+                                            <div class="col-md-6">
+                                                <label class="form-label small fw-semibold text-muted mb-1" for="uDt1">Tarif Per Jam / 1 Jam (Rp)</label>
+                                                <input type="number" class="form-control form-control-sm" id="uDt1" name="tarif_ditempat[1]" min="1000" step="500" placeholder="Contoh: 7000">
+                                                <small class="text-muted">Dasar hitungan per jam (1, 2, 4 jam, dst).</small>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label small fw-semibold text-muted mb-1" for="uDt3">Tarif Paket 3 Jam (Rp) - Opsional</label>
+                                                <input type="number" class="form-control form-control-sm" id="uDt3" name="tarif_ditempat[3]" min="1000" step="500" placeholder="Contoh: 18000">
+                                                <small class="d-block" id="hintTarifDt3"></small>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
 
@@ -977,6 +1071,36 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         const secCombo = document.getElementById('secCombo');
         const inpStokTambah = document.getElementById('uStokTambah');
         const daftarKompEl = document.getElementById('daftarKomponenCombo');
+        const inpDt1 = document.getElementById('uDt1');
+        const inpDt3 = document.getElementById('uDt3');
+        const hintDt3 = document.getElementById('hintTarifDt3');
+
+        function updateHintTarifDt() {
+            if (!inpDt1 || !inpDt3 || !hintDt3) return;
+            const h1 = parseFloat(inpDt1.value || 0);
+            const h3 = parseFloat(inpDt3.value || 0);
+            hintDt3.className = 'd-block text-muted';
+            if (!h1) {
+                hintDt3.textContent = 'Isi tarif 1 jam terlebih dahulu.';
+                return;
+            }
+            if (!h3) {
+                hintDt3.textContent = 'Jika kosong, 3 jam = Rp ' + (h1 * 3).toLocaleString('id-ID');
+                return;
+            }
+            const normal = h1 * 3;
+            if (h3 < normal) {
+                hintDt3.className = 'd-block text-success fw-semibold';
+                hintDt3.textContent = 'Hemat Rp ' + (normal - h3).toLocaleString('id-ID') + ' dari harga normal';
+            } else if (h3 > normal) {
+                hintDt3.className = 'd-block text-danger fw-semibold';
+                hintDt3.textContent = 'Lebih mahal dari 3x tarif per jam (Rp ' + normal.toLocaleString('id-ID') + ')';
+            } else {
+                hintDt3.textContent = 'Sama dengan 3x tarif per jam.';
+            }
+        }
+        inpDt1?.addEventListener('input', updateHintTarifDt);
+        inpDt3?.addEventListener('input', updateHintTarifDt);
 
         function addKomponenRow(selectedId = '', qty = 1) {
             const row = document.createElement('div');
@@ -1040,6 +1164,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
             inpStokTambah.min = '1';
             inpStokTambah.value = '1';
             daftarKompEl.innerHTML = '';
+            updateHintTarifDt();
             toggleCategorySection();
         });
 
@@ -1059,6 +1184,10 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                 document.getElementById('uWn12').value = tr.dataset.wn12;
                 document.getElementById('uWn24').value = tr.dataset.wn24;
                 document.getElementById('uStatus').value = tr.dataset.override;
+
+                if (inpDt1) inpDt1.value = parseFloat(tr.dataset.dt1 || 0) > 0 ? tr.dataset.dt1 : '';
+                if (inpDt3) inpDt3.value = parseFloat(tr.dataset.dt3 || 0) > 0 ? tr.dataset.dt3 : '';
+                updateHintTarifDt();
 
                 document.getElementById('lblStokTambah').textContent = 'Tambah Unit Baru (Opsional)';
                 inpStokTambah.min = '0';

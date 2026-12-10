@@ -92,20 +92,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $payStatus  = ($_POST['status_bayar'] ?? 'lunas') === 'belum_bayar' ? 'belum_bayar' : 'lunas';
 
             if (!$customerId || !$paketId || !$duration || $duration < 1 || $duration > 24) {
-                throw new InvalidArgumentException('Pelanggan, paket, dan durasi 1-24 jam wajib dipilih.');
+                throw new InvalidArgumentException('Pelanggan, paket combo, dan durasi 1-24 jam wajib dipilih.');
             }
 
             $pdo->beginTransaction();
 
             $pkgStmt = $pdo->prepare(
-                "SELECT id_paket, nama_paket, harga_wk_12h, harga_wk_24h, harga_wn_12h, harga_wn_24h
+                "SELECT id_paket, nama_paket, kategori, harga_wk_12h, harga_wk_24h, harga_wn_12h, harga_wn_24h
                  FROM paket_sewa
-                 WHERE id_paket = :paket AND id_cabang = :branch AND override_status = 'auto' AND is_active = TRUE"
+                 WHERE id_paket = :paket AND id_cabang = :branch AND kategori = 'combo'
+                   AND override_status = 'auto' AND is_active = TRUE"
             );
             $pkgStmt->execute(['paket' => $paketId, 'branch' => $branchId]);
             $pkg = $pkgStmt->fetch();
             if (!$pkg) {
-                throw new InvalidArgumentException('Paket tidak ditemukan atau sedang tidak aktif.');
+                throw new InvalidArgumentException('Sewa di tempat hanya tersedia untuk Paket Combo yang aktif.');
+            }
+
+            $tarifStmt = $pdo->prepare(
+                'SELECT durasi_jam, harga FROM tarif_ditempat WHERE id_paket = :paket AND durasi_jam IN (1, 3)'
+            );
+            $tarifStmt->execute(['paket' => $paketId]);
+            $tarifMap = [];
+            foreach ($tarifStmt->fetchAll() as $trf) {
+                $tarifMap[(int)$trf['durasi_jam']] = (float)$trf['harga'];
+            }
+
+            $rate1h = $tarifMap[1] ?? 0;
+            $rate3h = $tarifMap[3] ?? 0;
+            if ($rate1h <= 0) {
+                throw new InvalidArgumentException('Tarif sewa di tempat untuk paket "' . $pkg['nama_paket'] . '" belum diatur di menu Katalog Konsol & Paket.');
             }
 
             $custStmt = $pdo->prepare("SELECT 1 FROM users WHERE id_user = :id AND role = 'pelanggan' AND is_active = TRUE");
@@ -116,11 +132,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $nowJkt  = new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta'));
             $weekend = (int)$nowJkt->format('N') >= 5;
-            $rate12  = (float)$pkg[$weekend ? 'harga_wn_12h' : 'harga_wk_12h'];
-            $rate24  = (float)$pkg[$weekend ? 'harga_wn_24h' : 'harga_wk_24h'];
 
-            $blocks = $duration / 12;
-            $total  = round((int)floor($blocks / 2) * $rate24 + (($blocks - floor($blocks / 2) * 2) * $rate12));
+            // Jika durasi 3 jam & paket 3 jam tersedia, gunakan harga paket 3 jam; selain itu durasi x tarif per jam
+            $total = ($duration === 3 && $rate3h > 0)
+                ? round($rate3h)
+                : round($rate1h * $duration);
 
             $startUtc = new DateTimeImmutable('now', new DateTimeZone('UTC'));
             $endUtc   = $startUtc->modify("+{$duration} hours");
@@ -189,12 +205,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $insAlloc->execute(['sewa' => $rentalId, 'unit' => $uid]);
             }
 
+            $isPaidNow = $payStatus === 'lunas';
             $payment = $pdo->prepare(
                 "INSERT INTO pembayaran
                  (id_sewa, id_operator_verifikasi, metode_pembayaran, total_tagihan, status_bayar, waktu_bayar, waktu_verifikasi)
-                 VALUES (:id, :operator, 'cash', :total, :st,
-                         CASE WHEN :st = 'lunas' THEN CURRENT_TIMESTAMP ELSE NULL END,
-                         CASE WHEN :st = 'lunas' THEN CURRENT_TIMESTAMP ELSE NULL END)"
+                 VALUES (:id, :operator, 'cash', :total, :st, " .
+                 ($isPaidNow ? 'CURRENT_TIMESTAMP, CURRENT_TIMESTAMP' : 'NULL, NULL') . ")"
             );
             $payment->execute([
                 'id'       => $rentalId,
@@ -575,11 +591,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } catch (PDOException $exception) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         error_log('Proses penyewaan admin gagal: ' . $exception->getMessage());
-        admin_flash(
-            ($exception->errorInfo[0] ?? '') === '23P01'
-                ? 'Jadwal unit bentrok dengan pesanan lain. Periksa kolom Jadwal / Sisa pesanan yang masih memakai unit yang sama.'
-                : 'Proses gagal disimpan. Periksa ketersediaan unit atau integritas jadwal, lalu coba lagi.'
-        );
+        admin_flash('Error DB: ' . $exception->getMessage());
     }
 
     header('Location: ' . $returnUrl);
@@ -593,7 +605,7 @@ $search        = trim((string)($_GET['q'] ?? ''));
 
 $validStatus   = ['all', 'menunggu', 'proses', 'aktif', 'lewat', 'selesai', 'ditolak'];
 $validServices = ['all', 'ditempat', 'pickup', 'delivery'];
-$validJenis    = ['all', 'ps3', 'ps4', 'ps5', 'tv', 'combo'];
+$validJenis    = ['all', 'ps3', 'ps4', 'ps5', 'playbox', 'tv', 'combo'];
 
 if (!in_array($statusFilter, $validStatus, true)) $statusFilter = 'all';
 if (!in_array($serviceFilter, $validServices, true)) $serviceFilter = 'all';
@@ -695,12 +707,21 @@ if ($branchId) {
     )->fetchAll();
 
     $pkgStmt = $pdo->prepare(
-        "SELECT p.id_paket, p.nama_paket, p.kategori, p.harga_wk_12h, p.harga_wk_24h, p.harga_wn_12h, p.harga_wn_24h,
-                COALESCE(v.stok_tersedia, 0) AS stok_tersedia
+        "SELECT p.id_paket, p.nama_paket, p.kategori,
+                COALESCE(v.stok_tersedia, 0) AS stok_tersedia,
+                COALESCE(dt.tarif_1j, 0) AS tarif_1j,
+                COALESCE(dt.tarif_3j, 0) AS tarif_3j
          FROM paket_sewa p
          LEFT JOIN v_stok_paket v ON v.id_paket = p.id_paket
-         WHERE p.id_cabang = :branch AND p.override_status = 'auto' AND p.is_active = TRUE
-         ORDER BY p.kategori, p.nama_paket"
+         LEFT JOIN LATERAL (
+             SELECT MAX(harga) FILTER (WHERE durasi_jam = 1) AS tarif_1j,
+                    MAX(harga) FILTER (WHERE durasi_jam = 3) AS tarif_3j
+             FROM tarif_ditempat td
+             WHERE td.id_paket = p.id_paket
+         ) dt ON TRUE
+         WHERE p.id_cabang = :branch AND p.kategori = 'combo'
+           AND p.override_status = 'auto' AND p.is_active = TRUE
+         ORDER BY p.nama_paket"
     );
     $pkgStmt->execute(['branch' => $branchId]);
     $availablePackages = $pkgStmt->fetchAll();
@@ -714,7 +735,6 @@ if ($scanKode !== '' && !$rentals) {
     admin_flash('Kode pesanan ' . $scanKode . ' tidak ditemukan di cabang ini.');
 }
 
-$isWeekendNow = (int)(new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta')))->format('N') >= 5;
 admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
 ?>
 
@@ -873,12 +893,13 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
                     <select class="form-select" name="jenis" aria-label="Filter unit" onchange="this.form.submit()">
                         <?php foreach (
                             [
-                                'all'   => 'Semua kategori',
-                                'ps3'   => 'PS 3',
-                                'ps4'   => 'PS 4',
-                                'ps5'   => 'PS 5',
-                                'tv'    => 'TV LED',
-                                'combo' => 'Paket Combo'
+                                'all'     => 'Semua kategori',
+                                'ps3'     => 'PS 3',
+                                'ps4'     => 'PS 4',
+                                'ps5'     => 'PS 5',
+                                'playbox' => 'PlayBox',
+                                'tv'      => 'TV LED',
+                                'combo'   => 'Paket Combo'
                             ] as $val => $lbl
                         ): ?>
                             <option value="<?= $val ?>" <?= $jenisFilter === $val ? 'selected' : '' ?>><?= $lbl ?></option>
@@ -1111,7 +1132,7 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
                 <div class="modal-header border-bottom-0 pb-0">
                     <div>
                         <h5 class="modal-title fw-bold"><i class="bi bi-plus-circle text-primary me-2"></i>Tambah Sewa (Di Tempat)</h5>
-                        <small class="text-muted">Alokasi unit fisik dipilih otomatis dari stok yang tersedia.</small>
+                        <small class="text-muted">Khusus Paket Combo (PS + TV). Alokasi unit dipilih otomatis dari stok tersedia.</small>
                     </div>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
                 </div>
@@ -1131,19 +1152,25 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
                                 </select>
                             </div>
                             <div class="col-12">
-                                <label class="form-label fw-bold small text-muted" for="addPaket">Pilih Paket Sewa</label>
+                                <label class="form-label fw-bold small text-muted" for="addPaket">Pilih Paket Combo (PS + TV)</label>
                                 <select class="form-select" id="addPaket" name="id_paket" required>
-                                    <option value="" selected disabled>-- Pilih Paket --</option>
+                                    <option value="" selected disabled>-- Pilih Paket Combo --</option>
                                     <?php foreach ($availablePackages as $pkg):
                                         $stok = (int)$pkg['stok_tersedia'];
-                                        $r12  = (float)$pkg[$isWeekendNow ? 'harga_wn_12h' : 'harga_wk_12h'];
-                                        $r24  = (float)$pkg[$isWeekendNow ? 'harga_wn_24h' : 'harga_wk_24h'];
+                                        $dt1  = (float)$pkg['tarif_1j'];
+                                        $dt3  = (float)$pkg['tarif_3j'];
+                                        $bisaSewa = $stok > 0 && $dt1 > 0;
                                     ?>
                                         <option value="<?= (int)$pkg['id_paket'] ?>"
-                                            data-r12="<?= $r12 ?>"
-                                            data-r24="<?= $r24 ?>"
-                                            <?= $stok < 1 ? 'disabled' : '' ?>>
-                                            <?= admin_escape($pkg['nama_paket']) ?> (Stok: <?= $stok ?> · 12j: <?= admin_money($r12) ?>)
+                                            data-dt1="<?= $dt1 ?>"
+                                            data-dt3="<?= $dt3 ?>"
+                                            <?= !$bisaSewa ? 'disabled' : '' ?>>
+                                            <?= admin_escape($pkg['nama_paket']) ?>
+                                            <?php if ($dt1 <= 0): ?>
+                                                (Tarif di tempat belum diatur)
+                                            <?php else: ?>
+                                                (Stok: <?= $stok ?> · <?= admin_money($dt1) ?>/jam<?= $dt3 > 0 ? ' · Paket 3j: ' . admin_money($dt3) : '' ?>)
+                                            <?php endif; ?>
                                         </option>
                                     <?php endforeach; ?>
                                 </select>
@@ -1160,8 +1187,9 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
                                 </select>
                             </div>
                             <div class="col-12">
-                                <label class="form-label fw-bold small text-muted">Estimasi Total Tagihan (Tarif <?= $isWeekendNow ? 'Weekend' : 'Weekday' ?>)</label>
+                                <label class="form-label fw-bold small text-muted">Estimasi Total Tagihan</label>
                                 <input type="text" class="form-control bg-light fw-bold text-primary fs-5" id="addTotalOtomatis" value="Rp 0" readonly>
+                                <small class="text-success fw-semibold d-block mt-1" id="addInfoTarifDt"></small>
                             </div>
                         </div>
                     </div>
@@ -1675,20 +1703,35 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
         const selPaket = document.getElementById('addPaket');
         const inpDurasi = document.getElementById('addDurasiJam');
         const outTotal = document.getElementById('addTotalOtomatis');
+        const infoTarifDt = document.getElementById('addInfoTarifDt');
 
         function hitungTotalOnsite() {
             if (!selPaket || !inpDurasi || !outTotal) return;
             const opt = selPaket.options[selPaket.selectedIndex];
-            const r12 = parseFloat(opt?.dataset.r12 || 0);
-            const r24 = parseFloat(opt?.dataset.r24 || 0);
+            const dt1 = parseFloat(opt?.dataset.dt1 || 0);
+            const dt3 = parseFloat(opt?.dataset.dt3 || 0);
             const dur = Math.max(1, Math.min(24, parseInt(inpDurasi.value || 1, 10)));
-            if (!r12 && !r24) {
+
+            if (!dt1) {
                 outTotal.value = 'Rp 0';
+                if (infoTarifDt) infoTarifDt.textContent = '';
                 return;
             }
-            const blocks = dur / 12;
-            const total = Math.floor(blocks / 2) * r24 + ((blocks - Math.floor(blocks / 2) * 2) * r12);
-            outTotal.value = rupiah(total);
+
+            if (dur === 3 && dt3 > 0) {
+                const hemat = Math.max(0, (dt1 * 3) - dt3);
+                outTotal.value = rupiah(dt3);
+                if (infoTarifDt) {
+                    infoTarifDt.textContent = hemat > 0
+                        ? `Paket 3 Jam aktif (Hemat ${rupiah(hemat)} dari harga per jam)`
+                        : 'Paket 3 Jam aktif';
+                }
+            } else {
+                outTotal.value = rupiah(dt1 * dur);
+                if (infoTarifDt) {
+                    infoTarifDt.textContent = `${dur} jam × ${rupiah(dt1)}/jam`;
+                }
+            }
         }
         selPaket?.addEventListener('change', hitungTotalOnsite);
         inpDurasi?.addEventListener('input', hitungTotalOnsite);
