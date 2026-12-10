@@ -105,7 +105,6 @@ $tarifTeks  = $o['jenis_tarif'] === 'weekend' ? 'Weekend (Jum-Min)' : 'Weekday (
 $pageTitle = 'PS Rental - Pembayaran';
 include __DIR__ . '/../includes/header.php';
 
-// Kolom gambar berisi nama file di assets/img.
 $gambarBawaan = ['ps3' => 'ps3.png', 'ps4' => 'ps4.png', 'ps5' => 'ps5-banner.png', 'combo' => 'paket-ps4.png', 'tv' => 'tv-43.png'];
 $berkas = basename(str_replace('\\', '/', trim((string)($o['gambar'] ?? ''))));
 if (!preg_match('/^[A-Za-z0-9._-]+$/', $berkas)) {

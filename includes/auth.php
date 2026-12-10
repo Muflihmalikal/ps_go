@@ -2,16 +2,6 @@
 require_once __DIR__ . '/../config/koneksi.php';
 
 const AUTH_CEK_ULANG_DETIK = 60;   
-
-/* ======================================================================
- * Pengalihan yang sadar subfolder
- * ====================================================================== */
-
-/**
- * Path URL root aplikasi: '' bila proyek ada di root web server (php -S, virtual host),
- * atau '/ps_go' bila diakses lewat http://localhost/ps_go/.
- * Dihitung dari lokasi folder proyek terhadap DOCUMENT_ROOT.
- */
 function app_base_url(): string
 {
     static $base = null;
@@ -29,10 +19,6 @@ function app_base_url(): string
     return $base = '';
 }
 
-/* ======================================================================
- * Sesi & penyegaran data pengguna
- * ====================================================================== */
-
 function auth_pastikan_sesi(): void
 {
     if (session_status() !== PHP_SESSION_ACTIVE) {
@@ -40,14 +26,7 @@ function auth_pastikan_sesi(): void
     }
 }
 
-/**
- * Cocokkan data pengguna di sesi dengan database (maksimal sekali per permintaan,
- * dan hanya tiap AUTH_CEK_ULANG_DETIK detik per sesi):
- *  - akun dihapus / dinonaktifkan -> sesi dikosongkan (pengguna dianggap logout)
- *  - peran, cabang, nama berubah   -> sesi ikut diperbarui
- *  - password berubah             -> sesi lama dibatalkan
- * Bila database sedang bermasalah, sesi dibiarkan apa adanya.
- */
+
 function auth_segarkan_user(): void
 {
     static $sudah = false;
@@ -149,11 +128,7 @@ function user_home_path($role): string
         : '/index.php');
 }
 
-/**
- * Hanya path di dalam aplikasi ini yang boleh jadi tujuan setelah login.
- * Menolak URL luar, karakter kontrol, "..", halaman login/logout/register,
- * dan skrip pemroses (modules/) yang hanya menerima POST.
- */
+
 function safe_return_path($path)
 {
     if (

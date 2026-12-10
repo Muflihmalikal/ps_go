@@ -49,7 +49,7 @@ if ($userLogin) {
     <?php endif; ?>
     <link rel="stylesheet" href="<?= e($base) ?>assets/css/style.css" />
     <?php if ($tampilNotif): ?>
-        <link rel="stylesheet" href="<?= e($base) ?>assets/css/notifikasi.css" />
+        <link rel="stylesheet" href="<?= e($base) ?>assets/css/notifikasi.css?v=3" />
     <?php endif; ?>
     <?php if ($tampilCabang): ?>
         <link rel="stylesheet" href="<?= e($base) ?>assets/css/cabang.css" />
@@ -74,7 +74,7 @@ if ($userLogin) {
                         placeholder="Cari konsol PS, paket Playbox..." aria-label="Cari paket"
                         value="<?= e($currentPage === 'index.php' && is_string($_GET['q'] ?? null) ? $_GET['q'] : '') ?>">
                 </form>
-                <div class="d-flex align-items-center gap-3">
+                <div class="d-flex align-items-center gap-2 gap-md-3 app-topbar-actions">
                     <?php if ($daftarCabang): ?>
                         <button type="button" class="btn btn-outline-primary btn-sm rounded-pill cabang-btn" id="btnCabang"
                             data-bs-toggle="modal" data-bs-target="#modalCabang" aria-haspopup="dialog"
@@ -120,7 +120,7 @@ if ($userLogin) {
                                 <span class="d-block fw-bold app-topbar-name"><?= e($userLogin['nama']) ?></span>
                                 <small class="text-muted app-topbar-role"><?= e(ucfirst((string) $userLogin['role'])) ?></small>
                             </div>
-                            <form method="POST" action="<?= e($base) ?>logout.php" class="m-0 ms-2">
+                            <form method="POST" action="<?= e($base) ?>logout.php" class="m-0 ms-1 ms-md-2">
                                 <?= csrf_field() ?>
                                 <button type="submit" class="btn btn-sm btn-outline-secondary rounded-pill" aria-label="Keluar">
                                     <i class="bi bi-box-arrow-right"></i>
@@ -136,7 +136,6 @@ if ($userLogin) {
             </header>
 
             <?php if ($daftarCabang): ?>
-                <!-- Pilih cabang: wajib di beranda sebelum pelanggan memilih; selain itu bisa ditutup. -->
                 <div class="modal fade" id="modalCabang" tabindex="-1" aria-labelledby="judulCabang" aria-hidden="true"
                     data-wajib="<?= $modalWajib ? '1' : '0' ?>"
                     <?= $modalWajib ? 'data-bs-backdrop="static" data-bs-keyboard="false"' : '' ?>>

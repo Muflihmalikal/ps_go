@@ -140,18 +140,18 @@ function admin_page_header($title, $active, $branch, $branches, $branchId)
             </ul>
         </aside>
         <main class="p-3 p-md-4">
-            <header class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4 bg-white p-3 rounded-4 shadow-sm">
-                <div class="d-flex align-items-center gap-3">
-                    <button type="button" class="btn btn-light d-lg-none" id="menuBtn" aria-label="Buka menu"><i class="bi bi-list fs-4"></i></button>
-                    <div>
+            <header class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4 bg-white p-3 rounded-4 shadow-sm admin-topbar">
+                <div class="d-flex align-items-center gap-3 admin-topbar-title">
+                    <button type="button" class="btn btn-light d-lg-none flex-shrink-0" id="menuBtn" aria-label="Buka menu"><i class="bi bi-list fs-4"></i></button>
+                    <div class="min-w-0">
                         <h1 class="h4 fw-bold m-0"><?= admin_escape($title) ?></h1>
-                        <small class="text-muted"><?= admin_escape($user['nama'] ?? '') ?> · <?= admin_escape(ucfirst($user['role'] ?? '')) ?></small>
+                        <small class="text-muted d-block text-truncate"><?= admin_escape($user['nama'] ?? '') ?> · <?= admin_escape(ucfirst($user['role'] ?? '')) ?></small>
                     </div>
                 </div>
-                <div class="d-flex align-items-center gap-2">
+                <div class="d-flex align-items-center gap-2 admin-topbar-branch">
                     <?php if (($user['role'] ?? '') === 'owner' && count($branches) > 1): ?>
-                        <form method="get" class="d-flex align-items-center gap-2">
-                            <label for="branch_id" class="small text-muted">Cabang</label>
+                        <form method="get" class="d-flex align-items-center gap-2 w-100">
+                            <label for="branch_id" class="small text-muted text-nowrap">Cabang</label>
                             <select class="form-select form-select-sm" id="branch_id" name="branch_id" onchange="this.form.submit()">
                                 <?php foreach ($branches as $option): ?>
                                     <option value="<?= (int)$option['id_cabang'] ?>" <?= (int)$option['id_cabang'] === $branchId ? 'selected' : '' ?>><?= admin_escape($option['nama_cabang']) ?></option>

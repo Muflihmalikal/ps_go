@@ -15,7 +15,6 @@
     border: 1px solid rgba(15, 23, 42, .08); border-radius: 1rem; background: #fff;
     box-shadow: 0 1rem 2.5rem rgba(15, 23, 42, .2);
 }
-@media (max-width: 575.98px) { .notif-panel { left: .75rem; right: .75rem; width: auto; } }
 .notif-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .85rem 1rem; border-bottom: 1px solid #eef0f3; }
 .notif-list { max-height: min(62vh, 440px); overflow-y: auto; overscroll-behavior: contain; }
 .notif-kosong { padding: 2rem 1rem; text-align: center; color: #6c757d; font-size: .875rem; }
@@ -43,6 +42,37 @@
     box-shadow: 0 1rem 2.5rem rgba(15, 23, 42, .22); cursor: pointer; animation: notifMasuk .3s ease-out;
 }
 @keyframes notifMasuk { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+/* Ukuran ringkas khusus mobile */
+@media (max-width: 575.98px) {
+    .notif-panel {
+        left: auto;
+        right: .75rem;
+        width: min(265px, calc(100vw - 1.5rem));
+        border-radius: .85rem;
+    }
+    .notif-head { gap: .5rem; padding: .55rem .75rem; font-size: .82rem; }
+    .notif-head .btn-link { font-size: .7rem; }
+    .notif-list { max-height: 205px; }
+    .notif-kosong { padding: 1.2rem .75rem; font-size: .75rem; }
+    .notif-kosong .bi { font-size: 1.35rem; }
+    .notif-foot { padding: .5rem .75rem; font-size: .75rem; }
+    .notif-item { gap: .55rem; padding: .55rem .75rem; }
+    .notif-item.baru::after { top: .75rem; right: .75rem; width: 7px; height: 7px; }
+    .notif-ikon { width: 28px; height: 28px; font-size: .82rem; }
+    .notif-isi { padding-right: .75rem; }
+    .notif-judul { font-size: .76rem; line-height: 1.25; }
+    .notif-pesan { font-size: .7rem; line-height: 1.3; }
+    .notif-waktu { margin-top: .15rem; font-size: .64rem; }
+    .notif-toast {
+        right: .75rem;
+        bottom: .75rem;
+        gap: .55rem;
+        width: min(265px, calc(100vw - 1.5rem));
+        padding: .6rem .75rem;
+        border-radius: .85rem;
+    }
+}
 
 .order-card:target > *, tr:target > td { animation: notifSorot 2.8s ease-out; }
 .order-card, tr[id^="pesanan-"] { scroll-margin-top: 6rem; }

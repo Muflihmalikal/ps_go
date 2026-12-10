@@ -318,7 +318,6 @@ include __DIR__ . '/../includes/header.php';
       </div>
     </div>
 
-    <!-- KOLOM KANAN: tab -->
     <div class="col-12 col-lg-8">
       <div class="card border shadow-sm rounded-4 h-100">
         <div class="card-body p-3 p-md-4">
@@ -334,7 +333,6 @@ include __DIR__ . '/../includes/header.php';
           </ul>
 
           <div class="tab-content" id="profilTabsContent">
-            <!-- Data diri -->
             <div class="tab-pane fade <?= $tabAktif === 'data' ? 'show active' : '' ?>" id="data-diri" role="tabpanel">
               <form method="post" action="profil.php" id="formProfil" data-edit="<?= $modeEdit ? '1' : '0' ?>" data-fokus="<?= $lengkapiWa ? 'pWa' : '' ?>" autocomplete="off">
                 <?= csrf_field() ?>
@@ -366,7 +364,6 @@ include __DIR__ . '/../includes/header.php';
               </form>
             </div>
 
-            <!-- Keamanan -->
             <div class="tab-pane fade <?= $tabAktif === 'keamanan' ? 'show active' : '' ?>" id="keamanan" role="tabpanel">
               <?php if (!$punyaPassword): ?>
                 <!-- Akun Google yang belum memiliki password lokal -->
@@ -408,7 +405,6 @@ include __DIR__ . '/../includes/header.php';
                   </div>
                 </form>
               <?php else: ?>
-                <!-- Akun yang sudah memiliki password -->
                 <form method="post" action="profil.php" autocomplete="off">
                   <?= csrf_field() ?>
                   <input type="hidden" name="action" value="ubah_password">

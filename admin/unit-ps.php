@@ -469,6 +469,35 @@ if ($branchId) {
 admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branchId);
 ?>
 
+<style>
+    @media (min-width: 768px) {
+        .w-md-auto {
+            width: auto !important;
+        }
+        .rounded-md-pill {
+            border-radius: 50rem !important;
+        }
+    }
+    @media (max-width: 767.98px) {
+        .unit-filter-scroll {
+            flex-wrap: nowrap !important;
+            overflow-x: auto;
+            padding-bottom: 4px;
+            scrollbar-width: none;
+        }
+        .unit-filter-scroll::-webkit-scrollbar {
+            display: none;
+        }
+        .unit-filter-scroll .chip,
+        .unit-filter-scroll .nav-item {
+            flex: 0 0 auto;
+        }
+        .pkg-card {
+            transition: border-color .15s ease, box-shadow .15s ease;
+        }
+    }
+</style>
+
 <?php if ($branchError): ?>
     <div class="alert alert-warning rounded-4"><?= admin_escape($branchError) ?></div>
 <?php else: ?>
@@ -512,20 +541,19 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         </div>
     </div>
 
-    <!-- MAIN CRUD CARD -->
     <div class="card border-0 shadow-sm rounded-4">
         <div class="card-body p-3 p-md-4">
-            <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+            <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-3">
                 <div>
                     <h5 class="fw-bold text-dark m-0">Daftar Unit Konsol & Combo Paket</h5>
                     <small class="text-muted">Kelola tipe konsol, kelengkapan, stok unit, serta tarif sewa</small>
                 </div>
-                <button type="button" class="btn btn-primary rounded-pill px-3 shadow-sm fw-bold" id="btnTambahUnit" data-bs-toggle="modal" data-bs-target="#modalUnitForm">
+                <button type="button" class="btn btn-primary rounded-3 rounded-md-pill px-3 py-2 shadow-sm fw-bold w-100 w-md-auto" id="btnTambahUnit" data-bs-toggle="modal" data-bs-target="#modalUnitForm">
                     <i class="bi bi-plus-lg me-1"></i> Tambah Unit / Paket Baru
                 </button>
             </div>
 
-            <div class="d-flex flex-wrap gap-2 mb-3" id="filterKategori">
+            <div class="d-flex flex-wrap gap-2 mb-3 unit-filter-scroll" id="filterKategori">
                 <button type="button" class="chip btn-filter active" data-kat="all">Semua Unit</button>
                 <button type="button" class="chip btn-filter" data-kat="ps4">PlayStation 4</button>
                 <button type="button" class="chip btn-filter" data-kat="ps3">PlayStation 3</button>
@@ -536,25 +564,175 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
             </div>
 
             <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-                <ul class="nav nav-pills gap-1 flex-wrap" id="tabStatusUnit">
+                <ul class="nav nav-pills gap-1 flex-wrap unit-filter-scroll w-100 w-md-auto" id="tabStatusUnit">
                     <li class="nav-item"><button type="button" class="nav-link active py-1 px-3 small" data-st="all">Semua</button></li>
                     <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" data-st="tersedia">Tersedia</button></li>
                     <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" data-st="habis">Habis / Disewa</button></li>
                     <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small" data-st="maintenance">Maintenance</button></li>
                 </ul>
 
-                <div class="input-group input-group-sm w-auto flex-grow-1 cari-unit">
+                <div class="input-group input-group-sm w-100 w-md-auto flex-grow-1 cari-unit">
                     <span class="input-group-text bg-white border-end-0"><i class="bi bi-search"></i></span>
                     <input type="search" class="form-control border-start-0" id="cariUnit" placeholder="Cari unit, kode, kelengkapan...">
                 </div>
 
-                <div class="form-check form-switch ms-md-auto mb-0" title="Weekend = tarif Jumat-Minggu, selain itu tarif Weekday (Senin-Kamis)">
+                <div class="form-check form-switch ms-auto mb-0" title="Weekend = tarif Jumat-Minggu, selain itu tarif Weekday (Senin-Kamis)">
                     <input class="form-check-input" type="checkbox" id="checkWeekend">
                     <label class="form-check-label small fw-bold text-muted" for="checkWeekend">Weekend Aja</label>
                 </div>
             </div>
 
-            <div class="table-responsive">
+            <?php
+            $preparedPackages = [];
+            foreach ($packages as $pkg) {
+                $isCombo   = $pkg['kategori'] === 'combo';
+                $stokReady = (int)$pkg['stok_tersedia_realtime'];
+                $totalUnit = (int)$pkg['total_unit'];
+                $isMaint   = $pkg['override_status'] === 'Maintenance';
+
+                $rowStatus = $isMaint ? 'maintenance' : ($stokReady > 0 ? 'tersedia' : 'habis');
+                $statusBadgeClass = $isMaint
+                    ? 'bg-danger-subtle text-danger-emphasis'
+                    : ($stokReady > 0 ? 'bg-success-subtle text-success-emphasis' : 'bg-warning-subtle text-warning-emphasis');
+                $statusText = $isMaint
+                    ? 'Maintenance'
+                    : ($stokReady > 0 ? 'Tersedia' : 'Habis / Disewa');
+
+                $dataAttrs = [
+                    'data-id'            => (int)$pkg['id_paket'],
+                    'data-kode'          => $pkg['kode_paket'],
+                    'data-nama'          => $pkg['nama_paket'],
+                    'data-kat'           => $pkg['kategori'],
+                    'data-badge'         => $pkg['label_badge'],
+                    'data-tag'           => $pkg['tag_highlight'] ?? '',
+                    'data-deskripsi'     => $pkg['deskripsi'] ?? '',
+                    'data-wk12'          => (float)$pkg['harga_wk_12h'],
+                    'data-wk24'          => (float)$pkg['harga_wk_24h'],
+                    'data-wn12'          => (float)$pkg['harga_wn_12h'],
+                    'data-wn24'          => (float)$pkg['harga_wn_24h'],
+                    'data-dt1'           => (float)$pkg['tarif_dt_1j'],
+                    'data-dt3'           => (float)$pkg['tarif_dt_3j'],
+                    'data-override'      => $pkg['override_status'],
+                    'data-status-filter' => $rowStatus,
+                    'data-komponen'      => $pkg['komponen_json'],
+                    'data-search'        => strtolower($pkg['kode_paket'] . ' ' . $pkg['nama_paket'] . ' ' . ($pkg['deskripsi'] ?? '') . ' ' . ($pkg['tag_highlight'] ?? '') . ' ' . ($pkg['komponen_teks'] ?? '')),
+                ];
+
+                $attrString = '';
+                foreach ($dataAttrs as $k => $v) {
+                    $attrString .= ' ' . $k . '="' . admin_escape((string)$v) . '"';
+                }
+
+                $preparedPackages[] = [
+                    'raw'              => $pkg,
+                    'isCombo'          => $isCombo,
+                    'stokReady'        => $stokReady,
+                    'totalUnit'        => $totalUnit,
+                    'statusBadgeClass' => $statusBadgeClass,
+                    'statusText'       => $statusText,
+                    'attrString'       => $attrString,
+                ];
+            }
+            ?>
+
+            <div class="d-md-none d-flex flex-column gap-3" id="listUnitMobile">
+                <?php if (!$preparedPackages): ?>
+                    <div class="text-center text-muted py-4 border rounded-4 bg-light">
+                        Belum ada paket atau unit pada cabang ini. Klik <strong>Tambah Unit / Paket Baru</strong> untuk memulai.
+                    </div>
+                <?php else: ?>
+                    <?php foreach ($preparedPackages as $item):
+                        $pkg = $item['raw'];
+                    ?>
+                        <article class="pkg-card border rounded-4 p-3 bg-white shadow-sm"<?= $item['attrString'] ?>>
+                            <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                                <div class="d-flex align-items-center gap-2 min-w-0">
+                                    <span class="badge bg-primary-subtle text-primary-emphasis"><?= admin_escape($pkg['label_badge']) ?></span>
+                                    <small class="text-muted fw-semibold text-truncate"><?= admin_escape($pkg['kode_paket']) ?></small>
+                                </div>
+                                <span class="badge <?= $item['statusBadgeClass'] ?> rounded-pill px-3 py-1 flex-shrink-0"><?= $item['statusText'] ?></span>
+                            </div>
+
+                            <div class="mb-2">
+                                <div class="fw-bold text-dark fs-6 lh-sm"><?= admin_escape($pkg['nama_paket']) ?></div>
+                                <small class="text-muted d-block mt-1"><?= admin_escape($pkg['deskripsi'] ?? '-') ?></small>
+                                <?php if (!empty($pkg['tag_highlight'])): ?>
+                                    <span class="badge bg-light text-secondary border mt-1"><?= admin_escape($pkg['tag_highlight']) ?></span>
+                                <?php endif; ?>
+                                <?php if ($item['isCombo']): ?>
+                                    <?php if ($pkg['komponen_teks']): ?>
+                                        <small class="text-primary d-block mt-1"><i class="bi bi-diagram-3 me-1"></i>Komponen: <?= admin_escape($pkg['komponen_teks']) ?></small>
+                                    <?php endif; ?>
+                                    <?php if ((float)$pkg['tarif_dt_1j'] > 0): ?>
+                                        <small class="text-success d-block mt-1">
+                                            <i class="bi bi-shop me-1"></i>Di Tempat: <strong><?= admin_money($pkg['tarif_dt_1j']) ?>/jam</strong>
+                                            <?= (float)$pkg['tarif_dt_3j'] > 0 ? ' · Paket 3j: <strong>' . admin_money($pkg['tarif_dt_3j']) . '</strong>' : '' ?>
+                                        </small>
+                                    <?php else: ?>
+                                        <small class="text-muted d-block mt-1"><i class="bi bi-shop me-1"></i>Di Tempat: Belum diatur</small>
+                                    <?php endif; ?>
+                                <?php endif; ?>
+                            </div>
+
+                            <div class="row g-2 pt-2 mt-2 border-top align-items-start">
+                                <div class="col-6">
+                                    <small class="text-muted d-block">
+                                        Tarif <span class="badge bg-primary-subtle text-primary label-tarif-mode">Weekday</span>
+                                    </small>
+                                    <div class="small text-dark mt-1">
+                                        12 Jam: <strong class="col-tarif-12"
+                                            data-wk="<?= admin_escape(admin_money($pkg['harga_wk_12h'])) ?>"
+                                            data-wn="<?= admin_escape(admin_money($pkg['harga_wn_12h'])) ?>"><?= admin_money($pkg['harga_wk_12h']) ?></strong>
+                                    </div>
+                                    <div class="small text-primary fw-bold">
+                                        24 Jam: <span class="col-tarif-24"
+                                            data-wk="<?= admin_escape(admin_money($pkg['harga_wk_24h'])) ?>"
+                                            data-wn="<?= admin_escape(admin_money($pkg['harga_wn_24h'])) ?>"><?= admin_money($pkg['harga_wk_24h']) ?></span>
+                                    </div>
+                                </div>
+                                <div class="col-6 text-end">
+                                    <small class="text-muted d-block">Stok</small>
+                                    <div class="fw-bold text-dark mt-1">
+                                        <?php if ($item['isCombo']): ?>
+                                            Set: <?= $item['stokReady'] ?> tersedia
+                                        <?php else: ?>
+                                            <?= $item['stokReady'] ?> / <?= $item['totalUnit'] ?> unit
+                                        <?php endif; ?>
+                                    </div>
+                                    <?php if (!$item['isCombo'] && (int)$pkg['unit_perbaikan'] > 0): ?>
+                                        <small class="text-danger d-block">(<?= (int)$pkg['unit_perbaikan'] ?> perbaikan)</small>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+
+                            <div class="d-flex flex-wrap gap-2 mt-3">
+                                <?php if (!$item['isCombo']): ?>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill flex-fill fw-semibold btn-kelola-unit"
+                                        title="Kelola Unit & Barcode"
+                                        data-bs-toggle="modal" data-bs-target="#modalKelolaUnit">
+                                        <i class="bi bi-hdd-stack me-1"></i>Unit (<?= $item['totalUnit'] ?>)
+                                    </button>
+                                <?php endif; ?>
+                                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill flex-fill fw-semibold btn-edit-paket"
+                                    title="Edit Paket"
+                                    data-bs-toggle="modal" data-bs-target="#modalUnitForm">
+                                    <i class="bi bi-pencil-square me-1"></i>Edit
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-danger rounded-pill flex-fill fw-semibold btn-hapus-paket"
+                                    title="Hapus Paket"
+                                    data-bs-toggle="modal" data-bs-target="#modalHapusUnit">
+                                    <i class="bi bi-trash me-1"></i>Hapus
+                                </button>
+                            </div>
+                        </article>
+                    <?php endforeach; ?>
+                    <div id="emptyFilterCard" class="text-center text-muted py-4 border rounded-4 bg-light d-none">
+                        Tidak ada unit atau paket yang cocok dengan filter pencarian.
+                    </div>
+                <?php endif; ?>
+            </div>
+
+            <div class="table-responsive d-none d-md-block">
                 <table class="table table-hover align-middle mb-0" id="tabelUnit">
                     <thead class="table-light text-muted">
                         <tr>
@@ -567,50 +745,22 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                         </tr>
                     </thead>
                     <tbody id="tbodyUnit">
-                        <?php if (!$packages): ?>
+                        <?php if (!$preparedPackages): ?>
                             <tr class="empty-server-row">
                                 <td colspan="6" class="text-center text-muted py-4">Belum ada paket atau unit pada cabang ini. Klik <strong>Tambah Unit / Paket Baru</strong> untuk memulai.</td>
                             </tr>
                         <?php else: ?>
-                            <?php foreach ($packages as $pkg):
-                                $isCombo   = $pkg['kategori'] === 'combo';
-                                $stokReady = (int)$pkg['stok_tersedia_realtime'];
-                                $totalUnit = (int)$pkg['total_unit'];
-                                $isMaint   = $pkg['override_status'] === 'Maintenance';
-
-                                $rowStatus = $isMaint ? 'maintenance' : ($stokReady > 0 ? 'tersedia' : 'habis');
-                                $statusBadgeClass = $isMaint
-                                    ? 'bg-danger-subtle text-danger-emphasis'
-                                    : ($stokReady > 0 ? 'bg-success-subtle text-success-emphasis' : 'bg-warning-subtle text-warning-emphasis');
-                                $statusText = $isMaint
-                                    ? 'Maintenance'
-                                    : ($stokReady > 0 ? 'Tersedia' : 'Habis / Disewa');
+                            <?php foreach ($preparedPackages as $item):
+                                $pkg = $item['raw'];
                             ?>
-                                <tr class="pkg-row"
-                                    data-id="<?= (int)$pkg['id_paket'] ?>"
-                                    data-kode="<?= admin_escape($pkg['kode_paket']) ?>"
-                                    data-nama="<?= admin_escape($pkg['nama_paket']) ?>"
-                                    data-kat="<?= admin_escape($pkg['kategori']) ?>"
-                                    data-badge="<?= admin_escape($pkg['label_badge']) ?>"
-                                    data-tag="<?= admin_escape($pkg['tag_highlight'] ?? '') ?>"
-                                    data-deskripsi="<?= admin_escape($pkg['deskripsi'] ?? '') ?>"
-                                    data-wk12="<?= (float)$pkg['harga_wk_12h'] ?>"
-                                    data-wk24="<?= (float)$pkg['harga_wk_24h'] ?>"
-                                    data-wn12="<?= (float)$pkg['harga_wn_12h'] ?>"
-                                    data-wn24="<?= (float)$pkg['harga_wn_24h'] ?>"
-                                    data-dt1="<?= (float)$pkg['tarif_dt_1j'] ?>"
-                                    data-dt3="<?= (float)$pkg['tarif_dt_3j'] ?>"
-                                    data-override="<?= admin_escape($pkg['override_status']) ?>"
-                                    data-status-filter="<?= $rowStatus ?>"
-                                    data-komponen="<?= admin_escape($pkg['komponen_json']) ?>"
-                                    data-search="<?= admin_escape(strtolower($pkg['kode_paket'] . ' ' . $pkg['nama_paket'] . ' ' . ($pkg['deskripsi'] ?? '') . ' ' . ($pkg['tag_highlight'] ?? '') . ' ' . ($pkg['komponen_teks'] ?? ''))) ?>">
+                                <tr class="pkg-row"<?= $item['attrString'] ?>>
                                     <td>
                                         <div class="d-flex align-items-center gap-2 mb-1">
                                             <span class="badge bg-primary-subtle text-primary-emphasis"><?= admin_escape($pkg['label_badge']) ?></span>
                                             <small class="text-muted fw-semibold"><?= admin_escape($pkg['kode_paket']) ?></small>
                                         </div>
                                         <div class="fw-bold text-dark"><?= admin_escape($pkg['nama_paket']) ?></div>
-                                        <?php if ($isCombo): ?>
+                                        <?php if ($item['isCombo']): ?>
                                             <?php if ($pkg['komponen_teks']): ?>
                                                 <small class="text-primary d-block mt-1"><i class="bi bi-diagram-3 me-1"></i>Komponen: <?= admin_escape($pkg['komponen_teks']) ?></small>
                                             <?php endif; ?>
@@ -641,12 +791,12 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                                         <?= admin_money($pkg['harga_wk_24h']) ?>
                                     </td>
                                     <td class="text-center text-nowrap">
-                                        <span class="badge <?= $statusBadgeClass ?> rounded-pill px-3 py-1 d-inline-block mb-1"><?= $statusText ?></span>
+                                        <span class="badge <?= $item['statusBadgeClass'] ?> rounded-pill px-3 py-1 d-inline-block mb-1"><?= $item['statusText'] ?></span>
                                         <div class="small text-muted">
-                                            <?php if ($isCombo): ?>
-                                                Stok Set: <strong><?= $stokReady ?></strong> tersedia
+                                            <?php if ($item['isCombo']): ?>
+                                                Stok Set: <strong><?= $item['stokReady'] ?></strong> tersedia
                                             <?php else: ?>
-                                                Stok: <strong><?= $stokReady ?></strong> / <?= $totalUnit ?> unit
+                                                Stok: <strong><?= $item['stokReady'] ?></strong> / <?= $item['totalUnit'] ?> unit
                                                 <?php if ((int)$pkg['unit_perbaikan'] > 0): ?>
                                                     <span class="text-danger d-block">(<?= (int)$pkg['unit_perbaikan'] ?> perbaikan)</span>
                                                 <?php endif; ?>
@@ -655,11 +805,11 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                                     </td>
                                     <td class="text-end text-nowrap">
                                         <div class="d-inline-flex gap-1">
-                                            <?php if (!$isCombo): ?>
+                                            <?php if (!$item['isCombo']): ?>
                                                 <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill btn-kelola-unit"
                                                     title="Kelola Unit & Barcode"
                                                     data-bs-toggle="modal" data-bs-target="#modalKelolaUnit">
-                                                    <i class="bi bi-hdd-stack me-1"></i>Unit (<?= $totalUnit ?>)
+                                                    <i class="bi bi-hdd-stack me-1"></i>Unit (<?= $item['totalUnit'] ?>)
                                                 </button>
                                             <?php endif; ?>
                                             <button type="button" class="btn btn-sm btn-outline-primary rounded-pill btn-edit-paket"
@@ -692,7 +842,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
     </div>
 
     <div class="modal fade" id="modalUnitForm" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
             <div class="modal-content rounded-4 border-0">
                 <div class="modal-header border-bottom-0 pb-0">
                     <h5 class="modal-title fw-bold" id="modalUnitTitle">
@@ -792,7 +942,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
 
                             <div class="col-12 d-none" id="secCombo">
                                 <div class="p-3 bg-primary bg-opacity-10 border border-primary-subtle rounded-3">
-                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
                                         <div>
                                             <span class="fw-bold text-primary small d-block"><i class="bi bi-diagram-3 me-1"></i>Komponen Paket Combo</span>
                                             <small class="text-muted">Stok paket combo dihitung otomatis dari ketersediaan unit komponennya.</small>
@@ -809,7 +959,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                                             <i class="bi bi-shop text-primary me-1"></i>Tarif Sewa Di Tempat (Khusus Paket Combo)
                                         </span>
                                         <small class="text-muted d-block mb-2">
-                                            Kosongkan jika paket ini hanya untuk Take Away / Delivery (12 &amp; 24 jam).
+                                            Kosongkan jika paket ini hanya untuk Take Away / Delivery (12 & 24 jam).
                                         </small>
                                         <div class="row g-2">
                                             <div class="col-md-6">
@@ -853,7 +1003,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
     </div>
 
     <div class="modal fade" id="modalKelolaUnit" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
             <div class="modal-content rounded-4 border-0">
                 <div class="modal-header border-bottom-0 pb-0">
                     <div>
@@ -983,7 +1133,9 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         }
 
         const allRows = Array.from(document.querySelectorAll('#tbodyUnit tr.pkg-row'));
+        const allCards = Array.from(document.querySelectorAll('#listUnitMobile article.pkg-card'));
         const emptyRow = document.getElementById('emptyFilterRow');
+        const emptyCard = document.getElementById('emptyFilterCard');
         const infoHal = document.getElementById('infoHal');
         const pagingEl = document.getElementById('paging');
         const searchInput = document.getElementById('cariUnit');
@@ -992,16 +1144,19 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         let currentPage = 1;
         const perPage = 5;
 
+        function matchesFilter(el, q) {
+            const matchKat = activeKat === 'all' || el.dataset.kat === activeKat;
+            const matchSt = activeStatus === 'all' || el.dataset.statusFilter === activeStatus;
+            const matchQ = !q || (el.dataset.search || '').includes(q);
+            return matchKat && matchSt && matchQ;
+        }
+
         function renderTable() {
             const q = (searchInput?.value || '').trim().toLowerCase();
-            const filtered = allRows.filter(tr => {
-                const matchKat = activeKat === 'all' || tr.dataset.kat === activeKat;
-                const matchSt = activeStatus === 'all' || tr.dataset.statusFilter === activeStatus;
-                const matchQ = !q || (tr.dataset.search || '').includes(q);
-                return matchKat && matchSt && matchQ;
-            });
+            const filteredRows = allRows.filter(el => matchesFilter(el, q));
+            const filteredCards = allCards.filter(el => matchesFilter(el, q));
 
-            const totalItems = filtered.length;
+            const totalItems = Math.max(filteredRows.length, filteredCards.length);
             const totalPages = Math.max(1, Math.ceil(totalItems / perPage));
             if (currentPage > totalPages) currentPage = totalPages;
 
@@ -1009,10 +1164,16 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
             const endIdx = startIdx + perPage;
 
             allRows.forEach(tr => tr.classList.add('d-none'));
-            filtered.slice(startIdx, endIdx).forEach(tr => tr.classList.remove('d-none'));
+            filteredRows.slice(startIdx, endIdx).forEach(tr => tr.classList.remove('d-none'));
+
+            allCards.forEach(card => card.classList.add('d-none'));
+            filteredCards.slice(startIdx, endIdx).forEach(card => card.classList.remove('d-none'));
 
             if (emptyRow) {
                 emptyRow.classList.toggle('d-none', totalItems > 0);
+            }
+            if (emptyCard) {
+                emptyCard.classList.toggle('d-none', totalItems > 0);
             }
             if (infoHal) {
                 infoHal.textContent = totalItems === 0
@@ -1061,8 +1222,8 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                 badge.textContent = isWn ? 'Weekend' : 'Weekday';
                 badge.className = 'badge label-tarif-mode ' + (isWn ? 'bg-warning-subtle text-warning-emphasis' : 'bg-primary-subtle text-primary');
             });
-            document.querySelectorAll('.col-tarif-12, .col-tarif-24').forEach(td => {
-                td.textContent = isWn ? td.dataset.wn : td.dataset.wk;
+            document.querySelectorAll('.col-tarif-12, .col-tarif-24').forEach(el => {
+                el.textContent = isWn ? el.dataset.wn : el.dataset.wk;
             });
         });
 
@@ -1170,23 +1331,23 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
 
         document.querySelectorAll('.btn-edit-paket').forEach(btn => {
             btn.addEventListener('click', () => {
-                const tr = btn.closest('tr');
+                const item = btn.closest('[data-id]');
                 document.getElementById('modalUnitTitle').innerHTML = '<i class="bi bi-pencil-square text-primary me-2"></i>Edit Unit / Paket';
-                document.getElementById('unitIdInput').value = tr.dataset.id;
-                document.getElementById('uKode').value = tr.dataset.kode;
-                document.getElementById('uNama').value = tr.dataset.nama;
-                selKategori.value = tr.dataset.kat;
-                document.getElementById('uBadge').value = tr.dataset.badge;
-                document.getElementById('uTag').value = tr.dataset.tag;
-                document.getElementById('uDeskripsi').value = tr.dataset.deskripsi;
-                document.getElementById('uWk12').value = tr.dataset.wk12;
-                document.getElementById('uWk24').value = tr.dataset.wk24;
-                document.getElementById('uWn12').value = tr.dataset.wn12;
-                document.getElementById('uWn24').value = tr.dataset.wn24;
-                document.getElementById('uStatus').value = tr.dataset.override;
+                document.getElementById('unitIdInput').value = item.dataset.id;
+                document.getElementById('uKode').value = item.dataset.kode;
+                document.getElementById('uNama').value = item.dataset.nama;
+                selKategori.value = item.dataset.kat;
+                document.getElementById('uBadge').value = item.dataset.badge;
+                document.getElementById('uTag').value = item.dataset.tag;
+                document.getElementById('uDeskripsi').value = item.dataset.deskripsi;
+                document.getElementById('uWk12').value = item.dataset.wk12;
+                document.getElementById('uWk24').value = item.dataset.wk24;
+                document.getElementById('uWn12').value = item.dataset.wn12;
+                document.getElementById('uWn24').value = item.dataset.wn24;
+                document.getElementById('uStatus').value = item.dataset.override;
 
-                if (inpDt1) inpDt1.value = parseFloat(tr.dataset.dt1 || 0) > 0 ? tr.dataset.dt1 : '';
-                if (inpDt3) inpDt3.value = parseFloat(tr.dataset.dt3 || 0) > 0 ? tr.dataset.dt3 : '';
+                if (inpDt1) inpDt1.value = parseFloat(item.dataset.dt1 || 0) > 0 ? item.dataset.dt1 : '';
+                if (inpDt3) inpDt3.value = parseFloat(item.dataset.dt3 || 0) > 0 ? item.dataset.dt3 : '';
                 updateHintTarifDt();
 
                 document.getElementById('lblStokTambah').textContent = 'Tambah Unit Baru (Opsional)';
@@ -1194,9 +1355,9 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                 inpStokTambah.value = '0';
 
                 daftarKompEl.innerHTML = '';
-                if (tr.dataset.kat === 'combo') {
+                if (item.dataset.kat === 'combo') {
                     try {
-                        const comps = JSON.parse(tr.dataset.komponen || '[]');
+                        const comps = JSON.parse(item.dataset.komponen || '[]');
                         comps.forEach(c => addKomponenRow(c.id, c.jumlah));
                     } catch (e) {}
                 }
@@ -1239,7 +1400,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                 let actionCell = '<span class="text-muted small">Sedang disewa pelanggan</span>';
                 if (u.status_unit !== 'disewa') {
                     actionCell = `
-                        <form method="post" action="${returnUrl}" class="d-flex gap-1 align-items-center">
+                        <form method="post" action="${returnUrl}" class="d-flex gap-1 align-items-center flex-nowrap">
                             ${csrfHtml}
                             <input type="hidden" name="action" value="unit_status">
                             <input type="hidden" name="id_unit" value="${u.id_unit}">
@@ -1254,9 +1415,9 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                 }
 
                 row.innerHTML = `
-                    <td class="fw-semibold">${u.kode_barcode}</td>
-                    <td>${u.nama_unit_ruang}</td>
-                    <td><span class="badge ${badgeClass} rounded-pill">${u.status_unit.toUpperCase()}</span></td>
+                    <td class="fw-semibold text-nowrap">${u.kode_barcode}</td>
+                    <td class="text-nowrap">${u.nama_unit_ruang}</td>
+                    <td class="text-nowrap"><span class="badge ${badgeClass} rounded-pill">${u.status_unit.toUpperCase()}</span></td>
                     <td>${actionCell}</td>
                 `;
                 tbody.appendChild(row);
@@ -1275,9 +1436,9 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
 
         document.querySelectorAll('.btn-kelola-unit').forEach(btn => {
             btn.addEventListener('click', () => {
-                const tr = btn.closest('tr');
-                const pkgId = tr.dataset.id;
-                document.getElementById('kuNamaPaket').textContent = tr.dataset.nama;
+                const item = btn.closest('[data-id]');
+                const pkgId = item.dataset.id;
+                document.getElementById('kuNamaPaket').textContent = item.dataset.nama;
                 document.getElementById('kuAddPaketId').value = pkgId;
 
                 kuCurrentUnits = unitsByPackage[pkgId] || [];
@@ -1288,9 +1449,9 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
 
         document.querySelectorAll('.btn-hapus-paket').forEach(btn => {
             btn.addEventListener('click', () => {
-                const tr = btn.closest('tr');
-                document.getElementById('delPaketId').value = tr.dataset.id;
-                document.getElementById('delPaketNama').textContent = tr.dataset.nama;
+                const item = btn.closest('[data-id]');
+                document.getElementById('delPaketId').value = item.dataset.id;
+                document.getElementById('delPaketNama').textContent = item.dataset.nama;
             });
         });
     });

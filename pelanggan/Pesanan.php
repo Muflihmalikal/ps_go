@@ -157,18 +157,15 @@ $layananIkon  = ['pickup' => 'bi-shop', 'ditempat' => 'bi-controller', 'delivery
 $metodeLabel  = ['transfer' => 'Transfer', 'qris' => 'QRIS', 'cod' => 'Bayar di Toko', 'cash' => 'Tunai'];
 $kondisiLabel = ['baik' => 'Unit kembali baik', 'maint' => 'Perlu maintenance', 'rusak' => 'Unit rusak'];
 
-// Pesanan antar menampilkan alamat tujuan pelanggan; selain itu alamat toko.
 $lokasiTeks = static function (array $r): string {
     if ($r['tipe_layanan'] === 'delivery' && !empty($r['alamat_tujuan'])) {
         return $r['alamat_tujuan'] . ', ' . $r['kecamatan'] . (!empty($r['patokan']) ? ' (patokan: ' . $r['patokan'] . ')' : '');
     }
     return $r['nama_cabang'] . ', ' . $r['alamat'];
 };
-// Jaminan asli dianggap diterima hanya setelah operator mencatatnya saat serah terima.
 $jaminanDiterima = static fn(array $r): bool => ($r['status_verifikasi_jaminan'] ?? '') === 'terverifikasi';
 
 $namaPelanggan = (string) (current_user()['nama'] ?? '');
-// Nomor WA lokal (08xx) -> tautan wa.me berformat internasional (62xx); kosong bila nomor tidak ada.
 $waLink = static function (?string $no, string $teks = ''): string {
     $d = preg_replace('/\D/', '', (string) $no) ?? '';
     if ($d === '') {
@@ -181,7 +178,7 @@ $waLink = static function (?string $no, string $teks = ''): string {
     }
     return 'https://wa.me/' . $d . ($teks !== '' ? '?text=' . rawurlencode($teks) : '');
 };
-$modalLacak = '';   // modal "Lacak Pengantaran" dikumpulkan di sini lalu dicetak di luar kartu
+$modalLacak = '';   
 
 $bayarBadge = static function (?string $status, ?string $metode): array {
     return match ($status) {
@@ -280,7 +277,6 @@ include __DIR__ . '/../includes/header.php';
         };
         $cari = strtolower($r['nama_paket'] . ' ' . $kode);
 
-        // --- data khusus tampilan antar / kembali ---
         $antar       = $r['tipe_layanan'] === 'delivery';
         $dalamKirim  = $persiapan || in_array($st, ['diantar', 'sampai'], true);
         $sudahTiba   = $st === 'sampai';
@@ -323,7 +319,7 @@ include __DIR__ . '/../includes/header.php';
                 <div class="trk-step done"><span class="trk-dot"><i class="bi bi-check-lg"></i></span><small>Dicek Toko</small></div>
                 <div class="trk-step <?= $persiapan ? 'now' : 'done' ?>"><span class="trk-dot"><i class="bi <?= $persiapan ? 'bi-box-seam' : 'bi-check-lg' ?>"></i></span><small>Persiapan</small></div>
                 <div class="trk-step <?= $sudahTiba ? 'done' : ($persiapan ? '' : 'now') ?>"><span class="trk-dot"><i class="bi bi-truck"></i></span><small>Otw Kurir</small></div>
-                <div class="trk-step <?= $sudahTiba ? 'done' : '' ?>"><span class="trk-dot"><i class="bi <?= $sudahTiba ? 'bi-check-lg' : 'bi-house-door' ?>"></i></span><small>Tiba &amp; Pasang</small></div>
+                <div class="trk-step <?= $sudahTiba ? 'done' : '' ?>"><span class="trk-dot"><i class="bi <?= $sudahTiba ? 'bi-check-lg' : 'bi-house-door' ?>"></i></span><small>Tiba & Pasang</small></div>
               </div>
               <div class="small text-muted mt-3"><i class="bi bi-geo-alt-fill text-danger me-1"></i> <?= e($lokasi) ?></div>
             </div>
@@ -450,7 +446,7 @@ include __DIR__ . '/../includes/header.php';
               data-kode="<?= e($kode) ?>" data-unit="<?= e(implode(', ', $units) ?: $r['nama_paket']) ?>"
               data-penjemput="<?= e($antar ? $namaPetugas : $r['nama_cabang']) ?>" data-penjemput-peran="<?= e($antar ? 'Petugas penjemput' : 'Kasir cabang') ?>"
               data-pelanggan="<?= e($namaPelanggan) ?>" data-jenis="<?= e($jenisJam) ?>" data-diterima="<?= $diterima ? '1' : '0' ?>">
-              Stop &amp; Kembalikan
+              Stop & Kembalikan
             </button>
             <?php if ($waPerpanjang !== ''): ?>
               <a href="<?= e($waPerpanjang) ?>" target="_blank" rel="noopener" class="btn btn-primary btn-sm fw-semibold rounded-pill py-2 px-3 flex-grow-1">Perpanjang Sewa</a>
@@ -482,7 +478,6 @@ include __DIR__ . '/../includes/header.php';
     </div>
 
     <?php if ($dalamKirim):
-        // Rincian perjalanan: hanya waktu yang benar-benar tercatat di database yang ditampilkan.
         $tl = [];
         if ($sudahTiba) {
             $tl[] = ['Unit Tiba di Lokasi', $tgl($r['updated_at']), 'Kurir sudah di alamat tujuan. Serahkan jaminan asli dan periksa unit bersama kurir.', true];
@@ -539,95 +534,184 @@ include __DIR__ . '/../includes/header.php';
 <?= $modalLacak ?>
 <?php endif; ?>
 
-<!-- ============ RIWAYAT ============ -->
 <?php if ($riwayat): ?>
-<div class="card-custom p-3 p-md-4 mb-4" id="sectionRiwayat">
-  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3 border-bottom pb-3">
-    <div>
-      <h6 class="fw-bold mb-1 text-dark"><i class="bi bi-clock-history me-2 text-primary"></i> Riwayat Peminjaman</h6>
-      <span class="text-muted fz-75">Transaksi yang sudah selesai atau dibatalkan</span>
-    </div>
-    <div class="riwayat-aksi d-flex flex-wrap align-items-center gap-2">
-      <button type="button" id="btnUnduhRiwayat" class="btn btn-outline-primary btn-sm rounded-pill px-3 fz-75 order-2 order-md-1">
-        <i class="bi bi-download me-1"></i> Unduh Semua
-      </button>
-      <div class="input-group input-group-sm riwayat-cari order-1 order-md-2">
-        <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
-        <input type="search" class="form-control" id="cariPesanan" placeholder="Cari unit atau no. pesanan" aria-label="Cari riwayat" autocomplete="off">
+<div class="mb-4" id="sectionRiwayat">
+  <div class="card-custom p-3 p-md-4 mb-3 mb-md-0 rounded-md-bottom-0">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3 border-bottom pb-3">
+      <div>
+        <h6 class="fw-bold mb-1 text-dark"><i class="bi bi-clock-history me-2 text-primary"></i> Riwayat Peminjaman</h6>
+        <span class="text-muted fz-75">Transaksi yang sudah selesai atau dibatalkan</span>
+      </div>
+      <div class="riwayat-aksi d-flex flex-wrap align-items-center gap-2">
+        <button type="button" id="btnUnduhRiwayat" class="btn btn-outline-primary btn-sm rounded-pill px-3 fz-75 order-2 order-md-1">
+          <i class="bi bi-download me-1"></i> Unduh Semua
+        </button>
+        <div class="input-group input-group-sm riwayat-cari order-1 order-md-2">
+          <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+          <input type="search" class="form-control" id="cariPesanan" placeholder="Cari unit atau no. pesanan" aria-label="Cari riwayat" autocomplete="off">
+        </div>
       </div>
     </div>
+
+    <div class="riwayat-filter mb-md-3">
+      <span class="text-muted fz-75 fw-semibold"><i class="bi bi-calendar-range me-1"></i> Tanggal pesanan</span>
+      <input type="date" class="form-control form-control-sm" id="tglDariPesanan" aria-label="Dari tanggal">
+      <span class="text-muted fz-75">s/d</span>
+      <input type="date" class="form-control form-control-sm" id="tglSampaiPesanan" aria-label="Sampai tanggal">
+      <button type="button" id="btnResetPesanan" class="btn btn-light btn-sm border rounded-pill px-3 fz-75">Reset</button>
+    </div>
+
+    <div class="table-responsive d-none d-md-block">
+      <table class="table table-hover align-middle mb-0 table-riwayat fz-82" id="tabelRiwayatPesanan">
+        <thead class="table-light text-muted">
+          <tr>
+            <th class="ps-3 border-0 rounded-start">Unit & No. Pesanan</th>
+            <th class="border-0">Durasi & Tanggal</th>
+            <th class="border-0">Total Biaya</th>
+            <th class="border-0">Jaminan & Denda</th>
+            <th class="border-0">Status</th>
+            <th class="text-center pe-3 border-0 rounded-end">Tindakan</th>
+          </tr>
+        </thead>
+        <tbody class="border-top-0">
+          <?php foreach ($riwayat as $r):
+              $kode   = $r['id_sewa'];
+              $tokenKode = encrypt_id($kode);
+              $units  = $unitPer[$kode] ?? [];
+              $selesaiOk = $r['status_sewa'] === 'selesai';
+              $tanggalIso = ($waktu($r['created_at']) ?? new DateTimeImmutable())->format('Y-m-d');
+              $durasiLabel = (int) $r['durasi'] . ($r['tipe_sewa'] === 'harian' ? ' Hari' : ' Jam');
+              [$bayarLabel] = $bayarBadge($r['status_bayar'], $r['metode_pembayaran']);
+              $dendaTeks = $r['total_denda'] !== null
+                  ? 'Denda ' . $rp($r['total_denda']) . ' (' . ($r['status_denda'] === 'lunas' ? 'lunas' : 'belum dibayar') . ')'
+                  : '';
+              $alasan = !$selesaiOk ? (string) ($r['alasan_penolakan'] ?: 'Pesanan tidak dilanjutkan.') : '';
+          ?>
+          <tr id="pesanan-<?= e($r['id_sewa']) ?>" data-group="<?= $selesaiOk ? 'done' : 'cancel' ?>" data-tanggal="<?= e($tanggalIso) ?>"
+              data-cari="<?= e(strtolower($r['nama_paket'] . ' ' . $kode)) ?>">
+            <td class="ps-3 pt-3 pb-3">
+              <div class="d-flex align-items-center gap-3">
+                <img src="<?= e($srcGambar($r)) ?>" alt="" class="rounded border flex-shrink-0 obj-cover" width="45" height="35">
+                <div>
+                  <strong class="text-dark d-block"><?= e($r['nama_paket']) ?></strong>
+                  <span class="text-muted fz-70"><?= e($kode) ?></span>
+                </div>
+              </div>
+            </td>
+            <td class="pt-3 pb-3">
+              <strong class="text-dark d-block"><?= e($durasiLabel) ?><?= $r['jenis_tarif'] === 'weekend' ? ' (Weekend)' : '' ?></strong>
+              <span class="text-muted fz-70"><?= e($tglPendek($r['waktu_mulai'])) ?></span>
+            </td>
+            <td class="pt-3 pb-3">
+              <strong class="text-dark"><?= e($rp($r['total_biaya'])) ?></strong>
+              <span class="text-muted d-block fz-70"><?= e($bayarLabel) ?><?= $r['metode_pembayaran'] ? ' · ' . e($metodeLabel[$r['metode_pembayaran']] ?? $r['metode_pembayaran']) : '' ?></span>
+            </td>
+            <td class="pt-3 pb-3">
+              <?php if ($selesaiOk): ?>
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill"><?= e($r['jenis_jaminan'] ?: 'Tanpa jaminan') ?><?= $r['kondisi_kembali'] ? ' · ' . e($kondisiLabel[$r['kondisi_kembali']] ?? $r['kondisi_kembali']) : '' ?></span>
+                <?php if ($dendaTeks !== ''): ?><span class="text-danger d-block fz-70 mt-1"><?= e($dendaTeks) ?></span><?php endif; ?>
+              <?php else: ?>
+                <span class="text-muted fz-70"><?= e($alasan) ?></span>
+              <?php endif; ?>
+            </td>
+            <td class="pt-3 pb-3">
+              <?php if ($selesaiOk): ?>
+                <span class="badge bg-secondary-subtle text-secondary border rounded-pill">Selesai</span>
+              <?php else: ?>
+                <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill">Dibatalkan</span>
+              <?php endif; ?>
+            </td>
+            <td class="text-center pe-3 pt-3 pb-3 text-nowrap">
+              <button type="button" class="btn btn-outline-custom btn-sm px-3 py-1 rounded-pill fz-75 btn-detail" data-bs-toggle="modal" data-bs-target="#modalDetailPesanan"
+                data-kode="<?= e($kode) ?>" data-paket="<?= e($r['nama_paket']) ?>" data-layanan="<?= e($layananLabel[$r['tipe_layanan']] ?? '') ?>"
+                data-cabang="<?= e($lokasiTeks($r)) ?>" data-durasi="<?= e($durasiLabel) ?>"
+                data-mulai="<?= e($tgl($r['waktu_mulai'])) ?>" data-kembali="<?= e($tgl($selesaiOk ? ($r['waktu_kembali_aktual'] ?? $r['waktu_kembali_rencana']) : $r['waktu_kembali_rencana'])) ?>"
+                data-total="<?= e($rp($r['total_biaya'])) ?>" data-bayar="<?= e($bayarLabel . ($r['metode_pembayaran'] ? ' (' . ($metodeLabel[$r['metode_pembayaran']] ?? $r['metode_pembayaran']) . ')' : '')) ?>"
+                data-jaminan="<?= e($r['jenis_jaminan'] ?: '-') ?>" data-unit="<?= e(implode(', ', $units) ?: '-') ?>"
+                data-bukti="<?= $r['file_bukti'] ? e('../modules/sewa/lihat_bukti.php?kode=' . rawurlencode($tokenKode)) : '' ?>"
+                data-alasan="<?= e($alasan) ?>" data-denda="<?= e($dendaTeks) ?>">
+                <i class="bi bi-eye me-1"></i> Detail
+              </button>
+              <a href="form_sewa.php?id_paket=<?= e(encrypt_id($r['id_paket'])) ?>" class="btn btn-primary btn-sm px-3 py-1 rounded-pill fz-75">
+                <i class="bi bi-arrow-repeat me-1"></i> Sewa Lagi
+              </a>
+            </td>
+          </tr>
+          <?php endforeach; ?>
+          <tr id="barisKosongRiwayat" class="d-none">
+            <td colspan="6" class="text-center text-muted py-4">Tidak ada riwayat yang cocok dengan pencarian atau filter tanggal.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </div>
 
-  <div class="riwayat-filter mb-3">
-    <span class="text-muted fz-75 fw-semibold"><i class="bi bi-calendar-range me-1"></i> Tanggal pesanan</span>
-    <input type="date" class="form-control form-control-sm" id="tglDariPesanan" aria-label="Dari tanggal">
-    <span class="text-muted fz-75">s/d</span>
-    <input type="date" class="form-control form-control-sm" id="tglSampaiPesanan" aria-label="Sampai tanggal">
-    <button type="button" id="btnResetPesanan" class="btn btn-light btn-sm border rounded-pill px-3 fz-75">Reset</button>
-  </div>
+  <div class="d-md-none">
+    <div class="row row-cols-1 g-3" id="listRiwayatMobile">
+      <?php foreach ($riwayat as $r):
+          $kode   = $r['id_sewa'];
+          $tokenKode = encrypt_id($kode);
+          $units  = $unitPer[$kode] ?? [];
+          $selesaiOk = $r['status_sewa'] === 'selesai';
+          $tanggalIso = ($waktu($r['created_at']) ?? new DateTimeImmutable())->format('Y-m-d');
+          $durasiLabel = (int) $r['durasi'] . ($r['tipe_sewa'] === 'harian' ? ' Hari' : ' Jam');
+          [$bayarLabel] = $bayarBadge($r['status_bayar'], $r['metode_pembayaran']);
+          $dendaTeks = $r['total_denda'] !== null
+              ? 'Denda ' . $rp($r['total_denda']) . ' (' . ($r['status_denda'] === 'lunas' ? 'lunas' : 'belum dibayar') . ')'
+              : '';
+          $alasan = !$selesaiOk ? (string) ($r['alasan_penolakan'] ?: 'Pesanan tidak dilanjutkan.') : '';
+      ?>
+      <div class="col order-card riwayat-mobile-item" id="pesanan-mobile-<?= e($r['id_sewa']) ?>" data-group="<?= $selesaiOk ? 'done' : 'cancel' ?>" data-tanggal="<?= e($tanggalIso) ?>"
+           data-cari="<?= e(strtolower($r['nama_paket'] . ' ' . $kode)) ?>">
+        <div class="card-custom p-3 h-100 d-flex flex-column justify-content-between">
+          <div>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 border-bottom pb-2 mb-3">
+              <span class="text-muted small"><strong><?= e($kode) ?></strong> • Sewa <?= e($durasiLabel) ?><?= $r['jenis_tarif'] === 'weekend' ? ' (Weekend)' : '' ?></span>
+              <?php if ($selesaiOk): ?>
+                <span class="badge bg-secondary-subtle text-secondary border rounded-pill"><i class="bi bi-check-circle me-1"></i> Selesai</span>
+              <?php else: ?>
+                <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill"><i class="bi bi-x-circle me-1"></i> Dibatalkan</span>
+              <?php endif; ?>
+            </div>
 
-  <div class="table-responsive">
-    <table class="table table-hover align-middle mb-0 table-riwayat fz-82" id="tabelRiwayatPesanan">
-      <thead class="table-light text-muted">
-        <tr>
-          <th class="ps-3 border-0 rounded-start">Unit & No. Pesanan</th>
-          <th class="border-0">Durasi & Tanggal</th>
-          <th class="border-0">Total Biaya</th>
-          <th class="border-0">Jaminan & Denda</th>
-          <th class="border-0">Status</th>
-          <th class="text-center pe-3 border-0 rounded-end">Tindakan</th>
-        </tr>
-      </thead>
-      <tbody class="border-top-0">
-        <?php foreach ($riwayat as $r):
-            $kode   = $r['id_sewa'];
-            $tokenKode = encrypt_id($kode);
-            $units  = $unitPer[$kode] ?? [];
-            $selesaiOk = $r['status_sewa'] === 'selesai';
-            $tanggalIso = ($waktu($r['created_at']) ?? new DateTimeImmutable())->format('Y-m-d');
-            $durasiLabel = (int) $r['durasi'] . ($r['tipe_sewa'] === 'harian' ? ' Hari' : ' Jam');
-            [$bayarLabel] = $bayarBadge($r['status_bayar'], $r['metode_pembayaran']);
-            $dendaTeks = $r['total_denda'] !== null
-                ? 'Denda ' . $rp($r['total_denda']) . ' (' . ($r['status_denda'] === 'lunas' ? 'lunas' : 'belum dibayar') . ')'
-                : '';
-            $alasan = !$selesaiOk ? (string) ($r['alasan_penolakan'] ?: 'Pesanan tidak dilanjutkan.') : '';
-        ?>
-        <tr id="pesanan-<?= e($r['id_sewa']) ?>" data-group="<?= $selesaiOk ? 'done' : 'cancel' ?>" data-tanggal="<?= e($tanggalIso) ?>"
-            data-cari="<?= e(strtolower($r['nama_paket'] . ' ' . $kode)) ?>">
-          <td class="ps-3 pt-3 pb-3">
-            <div class="d-flex align-items-center gap-3">
-              <img src="<?= e($srcGambar($r)) ?>" alt="" class="rounded border flex-shrink-0 obj-cover" width="45" height="35">
-              <div>
-                <strong class="text-dark d-block"><?= e($r['nama_paket']) ?></strong>
-                <span class="text-muted fz-70"><?= e($kode) ?></span>
+            <div class="d-flex gap-3 align-items-center mb-3">
+              <img src="<?= e($srcGambar($r)) ?>" alt="" class="rounded-3 border flex-shrink-0 shadow-sm obj-cover" width="80" height="62">
+              <div class="min-w-0">
+                <h6 class="fw-bold mb-1 text-dark"><?= e($r['nama_paket']) ?></h6>
+                <div class="d-flex flex-wrap gap-2 mt-1">
+                  <span class="badge bg-light text-dark border"><i class="bi <?= $layananIkon[$r['tipe_layanan']] ?? 'bi-shop' ?> text-primary me-1"></i> <?= e($layananLabel[$r['tipe_layanan']] ?? 'Ambil di Toko') ?></span>
+                  <span class="badge bg-light text-secondary border"><?= e($bayarLabel) ?><?= $r['metode_pembayaran'] ? ' · ' . e($metodeLabel[$r['metode_pembayaran']] ?? $r['metode_pembayaran']) : '' ?></span>
+                </div>
+                <div class="fw-bold text-dark small mt-2">Total: <?= e($rp($r['total_biaya'])) ?></div>
               </div>
             </div>
-          </td>
-          <td class="pt-3 pb-3">
-            <strong class="text-dark d-block"><?= e($durasiLabel) ?><?= $r['jenis_tarif'] === 'weekend' ? ' (Weekend)' : '' ?></strong>
-            <span class="text-muted fz-70"><?= e($tglPendek($r['waktu_mulai'])) ?></span>
-          </td>
-          <td class="pt-3 pb-3">
-            <strong class="text-dark"><?= e($rp($r['total_biaya'])) ?></strong>
-            <span class="text-muted d-block fz-70"><?= e($bayarLabel) ?><?= $r['metode_pembayaran'] ? ' · ' . e($metodeLabel[$r['metode_pembayaran']] ?? $r['metode_pembayaran']) : '' ?></span>
-          </td>
-          <td class="pt-3 pb-3">
-            <?php if ($selesaiOk): ?>
-              <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill"><?= e($r['jenis_jaminan'] ?: 'Tanpa jaminan') ?><?= $r['kondisi_kembali'] ? ' · ' . e($kondisiLabel[$r['kondisi_kembali']] ?? $r['kondisi_kembali']) : '' ?></span>
-              <?php if ($dendaTeks !== ''): ?><span class="text-danger d-block fz-70 mt-1"><?= e($dendaTeks) ?></span><?php endif; ?>
-            <?php else: ?>
-              <span class="text-muted fz-70"><?= e($alasan) ?></span>
-            <?php endif; ?>
-          </td>
-          <td class="pt-3 pb-3">
-            <?php if ($selesaiOk): ?>
-              <span class="badge bg-secondary-subtle text-secondary border rounded-pill">Selesai</span>
-            <?php else: ?>
-              <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill">Dibatalkan</span>
-            <?php endif; ?>
-          </td>
-          <td class="text-center pe-3 pt-3 pb-3 text-nowrap">
-            <button type="button" class="btn btn-outline-custom btn-sm px-3 py-1 rounded-pill fz-75 btn-detail" data-bs-toggle="modal" data-bs-target="#modalDetailPesanan"
+
+            <div class="row g-2 mb-3 text-muted fz-75">
+              <div class="col-6">
+                <div class="bg-light p-2 rounded-3 border h-100">
+                  <strong class="text-dark d-block mb-1"><i class="bi bi-calendar-event text-primary me-1"></i> Tanggal Sewa</strong>
+                  <span><?= e($tglPendek($r['waktu_mulai'])) ?></span>
+                </div>
+              </div>
+              <div class="col-6">
+                <div class="bg-light p-2 rounded-3 border h-100">
+                  <?php if ($selesaiOk): ?>
+                    <strong class="text-dark d-block mb-1"><i class="bi bi-card-heading text-primary me-1"></i> Jaminan & Kondisi</strong>
+                    <span><?= e($r['jenis_jaminan'] ?: 'Tanpa jaminan') ?><?= $r['kondisi_kembali'] ? ' · ' . e($kondisiLabel[$r['kondisi_kembali']] ?? $r['kondisi_kembali']) : '' ?></span>
+                    <?php if ($dendaTeks !== ''): ?>
+                      <span class="text-danger fw-medium d-block mt-1"><?= e($dendaTeks) ?></span>
+                    <?php endif; ?>
+                  <?php else: ?>
+                    <strong class="text-dark d-block mb-1"><i class="bi bi-info-circle text-danger me-1"></i> Keterangan</strong>
+                    <span><?= e($alasan) ?></span>
+                  <?php endif; ?>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="d-flex align-items-center gap-2 pt-2">
+            <button type="button" class="btn btn-outline-custom btn-sm rounded-pill py-2 px-3 flex-grow-1 btn-detail" data-bs-toggle="modal" data-bs-target="#modalDetailPesanan"
               data-kode="<?= e($kode) ?>" data-paket="<?= e($r['nama_paket']) ?>" data-layanan="<?= e($layananLabel[$r['tipe_layanan']] ?? '') ?>"
               data-cabang="<?= e($lokasiTeks($r)) ?>" data-durasi="<?= e($durasiLabel) ?>"
               data-mulai="<?= e($tgl($r['waktu_mulai'])) ?>" data-kembali="<?= e($tgl($selesaiOk ? ($r['waktu_kembali_aktual'] ?? $r['waktu_kembali_rencana']) : $r['waktu_kembali_rencana'])) ?>"
@@ -637,22 +721,22 @@ include __DIR__ . '/../includes/header.php';
               data-alasan="<?= e($alasan) ?>" data-denda="<?= e($dendaTeks) ?>">
               <i class="bi bi-eye me-1"></i> Detail
             </button>
-            <a href="form_sewa.php?id_paket=<?= e(encrypt_id($r['id_paket'])) ?>" class="btn btn-primary btn-sm px-3 py-1 rounded-pill fz-75">
+            <a href="form_sewa.php?id_paket=<?= e(encrypt_id($r['id_paket'])) ?>" class="btn btn-primary btn-sm fw-semibold rounded-pill py-2 px-3 flex-grow-1">
               <i class="bi bi-arrow-repeat me-1"></i> Sewa Lagi
             </a>
-          </td>
-        </tr>
-        <?php endforeach; ?>
-        <tr id="barisKosongRiwayat" class="d-none">
-          <td colspan="6" class="text-center text-muted py-4">Tidak ada riwayat yang cocok dengan pencarian atau filter tanggal.</td>
-        </tr>
-      </tbody>
-    </table>
+          </div>
+        </div>
+      </div>
+      <?php endforeach; ?>
+    </div>
+
+    <div id="kosongRiwayatMobile" class="card-custom p-4 text-center text-muted mt-3 d-none">
+      Tidak ada riwayat yang cocok dengan pencarian atau filter tanggal.
+    </div>
   </div>
 </div>
 <?php endif; ?>
 
-<!-- ================= MODAL: DETAIL PESANAN ================= -->
 <div class="modal fade" id="modalDetailPesanan" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
     <div class="modal-content border-0 rounded-4 shadow-lg">
@@ -687,7 +771,6 @@ include __DIR__ . '/../includes/header.php';
   </div>
 </div>
 
-<!-- ================= MODAL: KODE PENGAMBILAN ================= -->
 <div class="modal fade" id="modalKode" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content border-0 rounded-4 shadow-lg">
@@ -716,7 +799,6 @@ include __DIR__ . '/../includes/header.php';
 </div>
 
 <style>
-  /* Tracker pengantaran */
   .trk { position: relative; display: flex; justify-content: space-between; }
   .trk-line { position: absolute; left: 16.67%; right: 16.67%; top: 17px; height: 4px; background: #dfe3ea; border-radius: 2px; }
   .trk-4 .trk-line { left: 12.5%; right: 12.5%; }
@@ -749,7 +831,6 @@ include __DIR__ . '/../includes/header.php';
   .hs-ikon.info { background: #0d6efd; }
 </style>
 
-<!-- Modal: validasi serah terima unit (pesanan antar) -->
 <div class="modal fade" id="modalTerima" tabindex="-1" aria-labelledby="mtJudul" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-lg">
     <div class="modal-content border-0 rounded-4 shadow-lg">
@@ -796,14 +877,13 @@ include __DIR__ . '/../includes/header.php';
   </div>
 </div>
 
-<!-- Modal: validasi pengembalian unit & jaminan -->
 <div class="modal fade" id="modalKembali" tabindex="-1" aria-labelledby="kbJudul" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-lg">
     <div class="modal-content border-0 rounded-4 shadow-lg">
       <div class="modal-header border-bottom-0 pb-0 align-items-start">
         <div>
           <span class="badge bg-primary-subtle text-primary rounded-pill fw-medium fz-70 mb-2"><i class="bi bi-box-arrow-in-down me-1"></i> Tahap Selesai Sewa / Pengembalian</span>
-          <h5 class="modal-title fw-bold fs-5" id="kbJudul">Validasi Pengembalian Unit &amp; Jaminan</h5>
+          <h5 class="modal-title fw-bold fs-5" id="kbJudul">Validasi Pengembalian Unit & Jaminan</h5>
           <p class="text-muted small mb-0 mt-1">Tunjukkan QR code atau barcode ini kepada petugas penjemput atau kasir cabang untuk verifikasi serah terima pengembalian konsol dan pengambilan kembali jaminan Anda.</p>
         </div>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
@@ -839,7 +919,6 @@ include __DIR__ . '/../includes/header.php';
   </div>
 </div>
 
-<!-- Modal: hasil (status berubah dari sisi toko, muncul otomatis) -->
 <div class="modal fade" id="modalHasil" tabindex="-1" aria-labelledby="hsJudul" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content rounded-4 shadow-lg text-center p-4 border border-2 border-success" id="hsBox">
@@ -851,7 +930,6 @@ include __DIR__ . '/../includes/header.php';
   </div>
 </div>
 
-<!-- QR dibuat di browser (tanpa layanan pihak ketiga); versi dikunci dan diverifikasi dengan SRI -->
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"
   integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
 
@@ -861,9 +939,8 @@ include __DIR__ . '/../includes/header.php';
     const p2 = (n) => String(n).padStart(2, '0');
     const tampil = (el, ya) => el.classList.toggle('d-none', !ya);
 
-    // 1. Tab filter (Semua / Berlangsung / Selesai / Dibatalkan)
-    const cards = Array.from(document.querySelectorAll('.order-card'));
     const rows = Array.from(document.querySelectorAll('#tabelRiwayatPesanan tbody tr[data-group]'));
+    const mobileCards = Array.from(document.querySelectorAll('#listRiwayatMobile .riwayat-mobile-item[data-group]'));
     const secAktif = $('sectionBerlangsung'), secRiwayat = $('sectionRiwayat');
     let tab = 'all';
 
@@ -871,16 +948,23 @@ include __DIR__ . '/../includes/header.php';
       const q = ($('cariPesanan')?.value || '').trim().toLowerCase();
       const dari = $('tglDariPesanan')?.value || '', sampai = $('tglSampaiPesanan')?.value || '';
       let terlihat = 0;
-      rows.forEach((tr) => {
-        const grup = tr.dataset.group;
+      const cekCocok = (el) => {
+        const grup = el.dataset.group;
         const cocokTab = tab === 'all' || tab === grup;
-        const tgl = tr.dataset.tanggal || '';
-        const cocok = cocokTab && (!q || (tr.dataset.cari || '').includes(q))
+        const tgl = el.dataset.tanggal || '';
+        return cocokTab && (!q || (el.dataset.cari || '').includes(q))
           && (!dari || tgl >= dari) && (!sampai || tgl <= sampai);
+      };
+      rows.forEach((tr) => {
+        const cocok = cekCocok(tr);
         tr.classList.toggle('d-none', !cocok);
         if (cocok) terlihat++;
       });
+      mobileCards.forEach((card) => {
+        card.classList.toggle('d-none', !cekCocok(card));
+      });
       if ($('barisKosongRiwayat')) tampil($('barisKosongRiwayat'), terlihat === 0);
+      if ($('kosongRiwayatMobile')) tampil($('kosongRiwayatMobile'), terlihat === 0);
       if (secAktif) tampil(secAktif, tab === 'all' || tab === 'active');
       if (secRiwayat) tampil(secRiwayat, tab === 'all' || tab === 'done' || tab === 'cancel');
     }
@@ -903,7 +987,11 @@ include __DIR__ . '/../includes/header.php';
     });
     terapkan();
 
-    // 2. Hitung mundur sisa waktu sewa (+ progress bar) dan batas bayar
+    if (location.hash.startsWith('#pesanan-') && window.matchMedia('(max-width: 767.98px)').matches) {
+      const targetMobile = document.getElementById('pesanan-mobile-' + location.hash.slice('#pesanan-'.length));
+      if (targetMobile) targetMobile.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
     const bayarAwal = performance.now();
     function tick() {
       const sekarang = Math.floor(Date.now() / 1000);
@@ -929,7 +1017,6 @@ include __DIR__ . '/../includes/header.php';
     tick();
     setInterval(tick, 1000);
 
-    // 3. Modal detail (diisi dari atribut data-*; semua lewat textContent)
     document.querySelectorAll('.btn-detail').forEach((btn) => btn.addEventListener('click', () => {
       const d = btn.dataset;
       $('dtKode').textContent = d.kode;
@@ -956,7 +1043,6 @@ include __DIR__ . '/../includes/header.php';
       }
     }));
 
-    // 4. Modal kode pengambilan (barcode dibuat di browser, tanpa layanan pihak ketiga)
     document.querySelectorAll('.btn-kode').forEach((btn) => btn.addEventListener('click', () => {
       $('kdPaket').textContent = btn.dataset.paket;
       $('kdKode').textContent = btn.dataset.kode;
@@ -975,7 +1061,6 @@ include __DIR__ . '/../includes/header.php';
       setTimeout(() => (tombol.innerHTML = awal), 1500);
     });
 
-    // 5. QR / barcode / salin kode (semua dibuat di browser)
     function buatQr(el, teks) {
       el.textContent = '';
       if (!window.qrcode) { el.textContent = teks; return; }
@@ -997,7 +1082,6 @@ include __DIR__ . '/../includes/header.php';
         .finally(() => setTimeout(() => (tombol.innerHTML = awal), 1500));
     }
 
-    // 6. Modal QR Terima (pesanan antar)
     document.querySelectorAll('.btn-terima').forEach((btn) => btn.addEventListener('click', () => {
       const d = btn.dataset;
       $('mtKode').textContent = d.kode;
@@ -1019,7 +1103,6 @@ include __DIR__ . '/../includes/header.php';
     }));
     $('mtSalin')?.addEventListener('click', (e) => salin(e.currentTarget, $('mtKode2').textContent));
 
-    // 7. Modal Stop & Kembalikan (validasi pengembalian + jaminan)
     document.querySelectorAll('.btn-kembali').forEach((btn) => btn.addEventListener('click', () => {
       const d = btn.dataset;
       $('kbKode').textContent = d.kode;
@@ -1033,12 +1116,11 @@ include __DIR__ . '/../includes/header.php';
     }));
     $('kbSalin')?.addEventListener('click', (e) => salin(e.currentTarget, $('kbKode2').textContent));
 
-    // 8. Unduh semua riwayat (CSV, dibuat di browser)
     $('btnUnduhRiwayat')?.addEventListener('click', () => {
       const kolom = ['No. Pesanan', 'Paket', 'Layanan', 'Durasi', 'Mulai', 'Kembali', 'Total', 'Pembayaran', 'Jaminan', 'Status'];
       const sel = (v) => {
         let t = String(v ?? '').replace(/\s+/g, ' ').trim();
-        if (/^[=+@]|^-./.test(t)) t = "'" + t;          // cegah rumus terbaca di Excel
+        if (/^[=+@]|^-./.test(t)) t = "'" + t;          
         return '"' + t.replace(/"/g, '""') + '"';
       };
       const baris = rows.map((tr) => {
@@ -1060,7 +1142,6 @@ include __DIR__ . '/../includes/header.php';
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
 
-    // 9. Pantau perubahan status dari sisi toko (verifikasi, tiba, serah terima, pengembalian)
     const statusAwal = <?= json_encode(array_combine(array_column($pesanan, 'id_sewa'), array_map(static fn(array $p): string => $p['status_sewa'] === 'siap' && $p['tipe_layanan'] === 'delivery' ? 'persiapan' : $p['status_sewa'], $pesanan)), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_FORCE_OBJECT) ?>;
     const PESAN_STATUS = {
       persiapan:  { judul: 'Pembayaran Terverifikasi', teks: 'Toko sedang memeriksa dan menyiapkan unit untuk diantar. Anda akan dikabari saat kurir berangkat.', jenis: 'info', ikon: 'bi-box-seam' },
@@ -1100,7 +1181,6 @@ include __DIR__ . '/../includes/header.php';
           if (statusAwal[id] && statusAwal[id] !== st) { statusAwal[id] = st; tampilHasil(st); break; }
         }
       } catch (err) {
-        /* sesi habis atau jaringan putus: abaikan, coba lagi pada putaran berikutnya */
       } finally {
         sedangCek = false;
       }

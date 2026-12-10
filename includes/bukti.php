@@ -2,7 +2,6 @@
 
 require_once __DIR__ . '/../config/sewa.php';
 
-/** Folder bukti bayar. Path relatif di UPLOAD_DIR dihitung dari folder proyek. */
 function bukti_direktori(): string
 {
     $dasar = trim((string) getenv('UPLOAD_DIR'));
@@ -18,7 +17,6 @@ function bukti_direktori(): string
     return rtrim($dasar, '/\\') . '/bukti_bayar';
 }
 
-/** Nama berkas bukti selalu 32 heksadesimal + ekstensi gambar. Menolak "../" dan sejenisnya. */
 function bukti_nama_valid(?string $nama): bool
 {
     return is_string($nama) && preg_match('/^[a-f0-9]{32}\.(jpg|png|webp)$/', $nama) === 1;
@@ -37,7 +35,6 @@ function bukti_hapus(?string $nama): void
     }
 }
 
-/** Siapkan folder dan pasang .htaccess penolak akses langsung (Apache). */
 function bukti_siapkan_direktori(): string
 {
     $dir = bukti_direktori();
@@ -57,7 +54,6 @@ function bukti_siapkan_direktori(): string
     return $dir;
 }
 
-/** memory_limit PHP dalam byte; null = tanpa batas. */
 function bukti_batas_memori(): ?int
 {
     $v = trim((string) ini_get('memory_limit'));
@@ -68,11 +64,7 @@ function bukti_batas_memori(): ?int
     return (int) $v * $faktor;
 }
 
-/**
- * Proses satu berkas dari $_FILES['bukti'].
- * Mengembalikan ['nama' => nama berkas tersimpan, 'hash' => SHA-256 berkas asli].
- * Melempar SewaGagal (pesan aman ditampilkan ke pelanggan) atau RuntimeException (kesalahan server).
- */
+
 function bukti_simpan(array $f): array
 {
     $maksMb = (int) (SEWA_MAKS_BUKTI_BYTE / 1048576);
@@ -101,7 +93,6 @@ function bukti_simpan(array $f): array
         throw new SewaGagal("Ukuran file maksimal {$maksMb} MB.");
     }
 
-    // Jenis ditentukan dari ISI file, bukan dari nama atau Content-Type kiriman browser.
     $mime = (new finfo(FILEINFO_MIME_TYPE))->file($tmp);
     $ekstensi = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'][$mime] ?? null;
     if ($ekstensi === null) {
@@ -120,15 +111,13 @@ function bukti_simpan(array $f): array
         throw new SewaGagal('Resolusi gambar terlalu besar. Gunakan screenshot atau kecilkan fotonya.');
     }
 
-    // Tolak lebih awal bila perkiraan memori melebihi batas PHP (GD memakai ~4 byte per piksel
-    // plus salinan kerja), supaya gagal dengan pesan jelas, bukan "Allowed memory size exhausted".
+    
     $batas = bukti_batas_memori();
     if ($batas !== null && (int) ($lebar * $tinggi * 5.5) + $ukuran + memory_get_usage(true) > $batas * 0.9) {
         throw new SewaGagal('Resolusi gambar terlalu besar untuk diproses server. Gunakan screenshot atau kecilkan fotonya.');
     }
 
-    // GD wajib: tanpa pembuatan ulang gambar, file asli (dengan metadata/kode tersembunyi)
-    // tidak boleh disimpan. Gagal dengan aman, bukan menyimpan apa adanya.
+    
     foreach (['imagecreatetruecolor', 'imagejpeg', 'imagecopy', 'imagefill'] as $fn) {
         if (!function_exists($fn)) {
             throw new RuntimeException('Ekstensi PHP GD tidak aktif; bukti tidak dapat diproses dengan aman.');
@@ -147,7 +136,6 @@ function bukti_simpan(array $f): array
         throw new SewaGagal('Gambar rusak atau tidak dapat dibaca.');
     }
 
-    // Perkecil bila sisi terpanjang melebihi batas simpan.
     $w = imagesx($img);
     $h = imagesy($img);
     $sisiMaks = max($w, $h);
@@ -159,7 +147,6 @@ function bukti_simpan(array $f): array
         }
     }
 
-    // Foto dari ponsel sering "miring" lewat tanda EXIF; putar fisiknya sebelum EXIF dibuang.
     if ($mime === 'image/jpeg' && function_exists('exif_read_data') && function_exists('imagerotate')) {
         $exif  = @exif_read_data($tmp);
         $sudut = [3 => 180, 6 => -90, 8 => 90][(int) ($exif['Orientation'] ?? 1)] ?? 0;
@@ -171,7 +158,6 @@ function bukti_simpan(array $f): array
         }
     }
 
-    // Salin ke kanvas baru berlatar putih (PNG/WebP transparan jadi putih; semua metadata hilang).
     $w = imagesx($img);
     $h = imagesy($img);
     $kanvas = imagecreatetruecolor($w, $h);

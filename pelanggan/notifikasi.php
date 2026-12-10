@@ -1,24 +1,11 @@
 <?php
 
-/**
- * pelanggan/notifikasi.php
- * Sumber data lonceng notifikasi di topbar pelanggan (dipanggil app.js).
- *
- *   GET   -> daftar notifikasi pelanggan yang sedang login (JSON)
- *   POST  -> aksi=baca&kunci[]=...  atau  aksi=semua  (tandai dibaca), lalu mengembalikan daftar terbaru.
- *            Wajib header X-CSRF-Token (atau field csrf_token).
- *
- * Notifikasi TIDAK disimpan: dibentuk dari data pesanan (status, pembayaran, denda, jadwal) selama
- * NOTIF_HARI hari terakhir. Yang disimpan hanya penanda "sudah dibaca" (tabel notifikasi_dibaca, migrasi 004).
- * Bila tabel itu belum ada, server menjawab penyimpanan = "lokal" dan browser menyimpan penanda sendiri.
- */
-
 require_once __DIR__ . '/../config/koneksi.php';
 require_once __DIR__ . '/../config/sewa.php';
 require_once __DIR__ . '/../includes/auth.php';
 
-const NOTIF_HARI = 14;   // hanya pesanan yang dibuat dalam N hari terakhir
-const NOTIF_MAKS = 30;   // jumlah notifikasi maksimal yang dikirim
+const NOTIF_HARI = 14;   
+const NOTIF_MAKS = 30;   
 
 function notif_keluar(int $status, array $isi): void
 {
@@ -39,7 +26,6 @@ function notif_waktu(?string $nilai): ?DateTimeImmutable
     }
 }
 
-/** "30 Nov 19:55" dalam zona waktu toko. */
 function notif_tgl(?DateTimeImmutable $t): string
 {
     static $bulan = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -55,10 +41,7 @@ function notif_rp($angka): string
     return 'Rp ' . number_format((float)$angka, 0, ',', '.');
 }
 
-/**
- * Ubah satu baris pesanan menjadi daftar notifikasi. Tiap notifikasi punya kunci tetap "<id_sewa>:<jenis>",
- * jadi penanda dibaca tetap berlaku walau teksnya (mis. sisa menit) berubah.
- */
+
 function notif_dari_pesanan(array $r, DateTimeImmutable $sekarang): array
 {
     $kode    = (string)$r['id_sewa'];
@@ -84,7 +67,6 @@ function notif_dari_pesanan(array $r, DateTimeImmutable $sekarang): array
         ];
     };
 
-    // --- pembayaran ---
     if ($st === 'menunggu' && $bayar === 'ditolak') {
         $tambah('bukti_ditolak', 'bahaya', 'bi-x-octagon-fill', 'Bukti pembayaran ditolak',
             ($r['catatan_verifikasi'] ?: 'Unggah ulang bukti yang jelas dan sesuai nominal') . ' (' . $kode . ').',
@@ -112,7 +94,6 @@ function notif_dari_pesanan(array $r, DateTimeImmutable $sekarang): array
             notif_waktu($r['waktu_verifikasi']), $urlPesanan);
     }
 
-    // --- pengantaran: persiapan toko -> kurir berangkat (OTW) -> tiba ---
     if ($st === 'siap' && $antar) {
         $tambah('persiapan', 'info', 'bi-box-seam', 'Pesanan sedang disiapkan',
             'Toko memeriksa unit dan menyiapkan pengantaran pesanan ' . $kode . '. Anda akan dikabari saat kurir berangkat.',
@@ -129,7 +110,6 @@ function notif_dari_pesanan(array $r, DateTimeImmutable $sekarang): array
             $update, $urlPesanan);
     }
 
-    // --- masa sewa ---
     if (($berjalan || $st === 'selesai') && $mulai && $mulai <= $sekarang) {
         $tambah('aktif', 'sukses', 'bi-controller', 'Sewa dimulai',
             'Masa sewa ' . $paket . ' dimulai dan berakhir ' . notif_tgl($rencana) . '. Selamat bermain!',
@@ -147,7 +127,6 @@ function notif_dari_pesanan(array $r, DateTimeImmutable $sekarang): array
             ' jam, lalu denda ' . notif_rp(DENDA_TARIF_PER_JAM) . ' per jam atau bagiannya.', $rencana, $urlPesanan);
     }
 
-    // --- selesai, denda, batal ---
     if ($st === 'selesai') {
         $tambah('selesai', 'sukses', 'bi-check-circle-fill', 'Pengembalian berhasil',
             'Unit ' . $paket . ' dan jaminan Anda sudah diverifikasi petugas. Terima kasih!',
@@ -169,7 +148,6 @@ function notif_dari_pesanan(array $r, DateTimeImmutable $sekarang): array
     return $n;
 }
 
-/** Semua notifikasi pelanggan (terbaru dulu). */
 function notif_muat(PDO $pdo, int $idUser, DateTimeImmutable $sekarang): array
 {
     $stmt = $pdo->prepare(
@@ -196,7 +174,6 @@ function notif_muat(PDO $pdo, int $idUser, DateTimeImmutable $sekarang): array
     return array_slice($semua, 0, NOTIF_MAKS);
 }
 
-/* ============================== Pintu masuk ============================== */
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 

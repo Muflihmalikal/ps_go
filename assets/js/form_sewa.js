@@ -1,9 +1,3 @@
-/**
- * assets/js/form_sewa.js
- * Tampilan form sewa: hitung estimasi (server tetap yang menentukan harga final)
- * dan pilihan Ambil di Toko / Antar ke Rumah.
- * Aturan harga dan durasi HARUS sama dengan modules/sewa/proses_sewa.php.
- */
 (function () {
     'use strict';
 

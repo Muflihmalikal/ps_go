@@ -1,14 +1,4 @@
 <?php
-
-/**
- * pelanggan/pesanan_status.php
- * Dipanggil berkala oleh Pesanan.php (JavaScript) untuk mengetahui apakah status pesanan berubah
- * dari sisi toko (pembayaran diverifikasi, unit tiba, serah terima, pengembalian), lalu menampilkan
- * modal hasil tanpa pelanggan perlu memuat ulang halaman.
- *
- * Hanya mengembalikan id_sewa => status_sewa milik pelanggan yang sedang login.
- */
-
 require_once __DIR__ . '/../config/koneksi.php';
 require_once __DIR__ . '/../includes/auth.php';
 

@@ -161,12 +161,36 @@ sort($expenseCategories, SORT_NATURAL | SORT_FLAG_CASE);
 
 admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
 ?>
+<style>
+    .laporan-stat-label {
+        font-size: 0.72rem;
+        letter-spacing: 0.02em;
+        line-height: 1.3;
+    }
+    .laporan-stat-value {
+        font-size: clamp(1.15rem, 4.4vw, 1.5rem);
+        line-height: 1.25;
+    }
+    @media (max-width: 575.98px) {
+        .laporan-stat-label {
+            font-size: 0.66rem;
+        }
+        .btn-catat-pengeluaran {
+            font-size: 0.72rem;
+            padding: 0.25rem 0.65rem;
+        }
+    }
+    .laporan-mobile-card {
+        transition: border-color .15s ease, box-shadow .15s ease;
+    }
+</style>
+
 <?php if ($branchError): ?>
     <div class="alert alert-warning rounded-4"><?= admin_escape($branchError) ?></div>
 <?php endif; ?>
 
 <section class="card border-0 shadow-sm rounded-4 mb-4">
-    <div class="card-body p-4">
+    <div class="card-body p-3 p-md-4">
         <form method="get" class="row g-3 align-items-end">
             <?php if (($user['role'] ?? '') === 'owner'): ?>
                 <div class="col-md-5 col-lg-4">
@@ -197,71 +221,61 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
     </div>
 </section>
 
-<div class="row g-3 mb-4">
-    <div class="col-md-6 col-xl-3">
+<div class="row g-2 g-md-3 mb-4">
+    <div class="col-6 col-xl-3">
         <div class="card card-green border-0 shadow-sm rounded-4 h-100">
-            <div class="card-body p-4 d-flex justify-content-between align-items-start gap-2">
+            <div class="card-body p-3 p-md-4 d-flex flex-column justify-content-between">
                 <div>
-                    <small class="text-muted fw-bold d-block">PENDAPATAN DARI SEWA LUNAS</small>
-                    <div class="fs-4 fw-bold text-success mt-2"><?= admin_money($income) ?></div>
-                    <small class="text-muted"><?= (int) $paidTransactions ?> transaksi lunas</small>
+                    <small class="text-muted fw-bold d-block laporan-stat-label">PENDAPATAN DARI SEWA LUNAS</small>
+                    <div class="fw-bold text-success mt-2 laporan-stat-value"><?= admin_money($income) ?></div>
                 </div>
-                <div class="bg-white p-2 rounded-3 text-success shadow-xs">
-                    <i class="bi bi-cash-stack fs-4"></i>
-                </div>
+                <small class="text-muted d-block mt-1"><?= (int) $paidTransactions ?> transaksi lunas</small>
             </div>
         </div>
     </div>
-    <div class="col-md-6 col-xl-3">
+    <div class="col-6 col-xl-3">
         <div class="card card-yellow border-0 shadow-sm rounded-4 h-100">
-            <div class="card-body p-4 d-flex justify-content-between align-items-start gap-2">
+            <div class="card-body p-3 p-md-4 d-flex flex-column justify-content-between">
                 <div>
-                    <small class="text-muted fw-bold d-block">PENDAPATAN DENDA LUNAS</small>
-                    <div class="fs-4 fw-bold text-warning-emphasis mt-2"><?= admin_money($fineIncome) ?></div>
-                    <small class="text-muted"><?= (int) $paidFinesCount ?> denda lunas</small>
+                    <small class="text-muted fw-bold d-block laporan-stat-label">PENDAPATAN DENDA LUNAS</small>
+                    <div class="fw-bold text-warning-emphasis mt-2 laporan-stat-value"><?= admin_money($fineIncome) ?></div>
                 </div>
-                <div class="bg-white p-2 rounded-3 text-warning shadow-xs">
-                    <i class="bi bi-alarm fs-4"></i>
-                </div>
+                <small class="text-muted d-block mt-1"><?= (int) $paidFinesCount ?> denda lunas</small>
             </div>
         </div>
     </div>
-    <div class="col-md-6 col-xl-3">
+    <div class="col-6 col-xl-3">
         <div class="card card-pink border-0 shadow-sm rounded-4 h-100">
-            <div class="card-body p-4 d-flex justify-content-between align-items-start gap-2">
+            <div class="card-body p-3 p-md-4 d-flex flex-column justify-content-between">
                 <div>
-                    <small class="text-muted fw-bold d-block">TOTAL PENGELUARAN</small>
-                    <div class="fs-4 fw-bold text-danger mt-2"><?= admin_money($expensesTotal) ?></div>
-                    <?php if ($branchId): ?>
-                        <button class="btn btn-sm btn-outline-danger rounded-pill px-3 mt-2 bg-white" type="button" data-bs-toggle="modal" data-bs-target="#modalPengeluaran">
+                    <small class="text-muted fw-bold d-block laporan-stat-label">TOTAL PENGELUARAN</small>
+                    <div class="fw-bold text-danger mt-2 laporan-stat-value"><?= admin_money($expensesTotal) ?></div>
+                </div>
+                <?php if ($branchId): ?>
+                    <div class="mt-2">
+                        <button class="btn btn-sm btn-outline-danger rounded-pill px-3 bg-white btn-catat-pengeluaran" type="button" data-bs-toggle="modal" data-bs-target="#modalPengeluaran">
                             <i class="bi bi-plus-circle me-1"></i> Catat pengeluaran
                         </button>
-                    <?php endif; ?>
-                </div>
-                <div class="bg-white p-2 rounded-3 text-danger shadow-xs">
-                    <i class="bi bi-receipt fs-4"></i>
-                </div>
+                    </div>
+                <?php endif; ?>
             </div>
         </div>
     </div>
-    <div class="col-md-6 col-xl-3">
+    <div class="col-6 col-xl-3">
         <div class="card card-blue border-0 shadow-sm rounded-4 h-100">
-            <div class="card-body p-4 d-flex justify-content-between align-items-start gap-2">
+            <div class="card-body p-3 p-md-4 d-flex flex-column justify-content-between">
                 <div>
-                    <small class="text-muted fw-bold d-block">PENDAPATAN BERSIH</small>
-                    <div class="fs-4 fw-bold text-primary mt-2"><?= admin_money((float) $income + (float) $fineIncome - (float) $expensesTotal) ?></div>
-                    <small class="text-muted">Periode <?= admin_escape($month) ?></small>
+                    <small class="text-muted fw-bold d-block laporan-stat-label">PENDAPATAN BERSIH</small>
+                    <div class="fw-bold text-primary mt-2 laporan-stat-value"><?= admin_money((float) $income + (float) $fineIncome - (float) $expensesTotal) ?></div>
                 </div>
-                <div class="bg-white p-2 rounded-3 text-primary shadow-xs">
-                    <i class="bi bi-graph-up-arrow fs-4"></i>
-                </div>
+                <small class="text-muted d-block mt-1">Periode <?= admin_escape($month) ?></small>
             </div>
         </div>
     </div>
 </div>
 
 <section class="card border-0 shadow-sm rounded-4 mb-4">
-    <div class="card-body p-4">
+    <div class="card-body p-3 p-md-4">
         <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
             <div>
                 <h2 class="h5 fw-bold mb-1">Rincian Pendapatan Penyewaan · <?= admin_escape($month) ?></h2>
@@ -276,7 +290,7 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
             <p class="text-muted mb-0">Belum ada pembayaran sewa yang lunas pada periode ini.</p>
         <?php else: ?>
             <div class="row g-2 justify-content-end mb-3">
-                <div class="col-6 col-md-3 col-lg-2">
+                <div class="col-12 col-md-3 col-lg-2">
                     <select class="form-select form-select-sm" id="filterMetodeSewa" aria-label="Filter metode pembayaran">
                         <option value="all">Semua metode</option>
                         <option value="cash">Cash</option>
@@ -292,7 +306,70 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
                 </div>
             </div>
 
-            <div class="table-responsive">
+            <?php
+            $preparedRentals = [];
+            foreach ($rentalIncome as $rental) {
+                $metodeRaw = strtolower(trim((string) ($rental['metode_pembayaran'] ?? '')));
+                $metodeBadge = match ($metodeRaw) {
+                    'qris'     => 'bg-info-subtle text-info-emphasis',
+                    'cash'     => 'bg-success-subtle text-success-emphasis',
+                    'transfer' => 'bg-primary-subtle text-primary-emphasis',
+                    default    => 'bg-secondary-subtle text-secondary-emphasis',
+                };
+                $searchStr = strtolower(
+                    ($rental['id_sewa'] ?? '') . ' ' .
+                    ($rental['nama_pelanggan'] ?? '') . ' ' .
+                    ($rental['nama_paket'] ?? '') . ' ' .
+                    $metodeRaw
+                );
+                $preparedRentals[] = [
+                    'raw'         => $rental,
+                    'metodeRaw'   => $metodeRaw,
+                    'metodeBadge' => $metodeBadge,
+                    'search'      => $searchStr,
+                ];
+            }
+            ?>
+
+            <div class="d-md-none d-flex flex-column gap-3" id="listSewaLunasMobile">
+                <?php foreach ($preparedRentals as $item):
+                    $rental = $item['raw'];
+                ?>
+                    <article class="laporan-mobile-card sewa-lunas-card border rounded-4 p-3 bg-white shadow-sm"
+                        data-metode="<?= admin_escape($item['metodeRaw']) ?>"
+                        data-search="<?= admin_escape($item['search']) ?>">
+                        <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                            <span class="fw-bold text-primary"><?= admin_escape($rental['id_sewa']) ?></span>
+                            <span class="badge <?= $item['metodeBadge'] ?> rounded-pill px-3 py-1 flex-shrink-0">
+                                <?= admin_escape(strtoupper($rental['metode_pembayaran'])) ?>
+                            </span>
+                        </div>
+
+                        <div class="mb-2">
+                            <div class="fw-bold text-dark fs-6 lh-sm"><?= admin_escape($rental['nama_pelanggan']) ?></div>
+                            <small class="text-muted d-block mt-1">
+                                <i class="bi bi-controller me-1"></i><?= admin_escape($rental['nama_paket']) ?>
+                            </small>
+                        </div>
+
+                        <div class="row g-2 pt-2 mt-2 border-top align-items-start">
+                            <div class="col-6">
+                                <small class="text-muted d-block">Pendapatan</small>
+                                <div class="fw-bold text-success fs-6 lh-sm my-1"><?= admin_money($rental['total_tagihan']) ?></div>
+                            </div>
+                            <div class="col-6 text-end">
+                                <small class="text-muted d-block">Waktu Bayar</small>
+                                <small class="text-dark fw-semibold d-block my-1"><?= admin_escape(admin_format_datetime($rental['waktu_bayar'])) ?></small>
+                            </div>
+                        </div>
+                    </article>
+                <?php endforeach; ?>
+                <div id="emptySewaLunasCard" class="text-center text-muted py-4 border rounded-4 bg-light d-none">
+                    Tidak ada transaksi yang cocok dengan filter pencarian.
+                </div>
+            </div>
+
+            <div class="table-responsive d-none d-md-block">
                 <table class="table table-hover align-middle mb-0" id="tabelSewaLunas">
                     <thead class="table-light text-muted">
                         <tr>
@@ -305,30 +382,18 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
                         </tr>
                     </thead>
                     <tbody>
-                        <?php foreach ($rentalIncome as $rental):
-                            $metodeRaw = strtolower(trim((string) ($rental['metode_pembayaran'] ?? '')));
-                            $metodeBadge = match ($metodeRaw) {
-                                'qris'     => 'bg-info-subtle text-info-emphasis',
-                                'cash'     => 'bg-success-subtle text-success-emphasis',
-                                'transfer' => 'bg-primary-subtle text-primary-emphasis',
-                                default    => 'bg-secondary-subtle text-secondary-emphasis',
-                            };
-                            $searchStr = strtolower(
-                                ($rental['id_sewa'] ?? '') . ' ' .
-                                ($rental['nama_pelanggan'] ?? '') . ' ' .
-                                ($rental['nama_paket'] ?? '') . ' ' .
-                                $metodeRaw
-                            );
+                        <?php foreach ($preparedRentals as $item):
+                            $rental = $item['raw'];
                         ?>
                             <tr class="sewa-lunas-row"
-                                data-metode="<?= admin_escape($metodeRaw) ?>"
-                                data-search="<?= admin_escape($searchStr) ?>">
+                                data-metode="<?= admin_escape($item['metodeRaw']) ?>"
+                                data-search="<?= admin_escape($item['search']) ?>">
                                 <td class="text-nowrap"><?= admin_escape(admin_format_datetime($rental['waktu_bayar'])) ?></td>
                                 <td class="text-nowrap fw-bold text-primary"><?= admin_escape($rental['id_sewa']) ?></td>
                                 <td class="fw-semibold text-dark"><?= admin_escape($rental['nama_pelanggan']) ?></td>
                                 <td><?= admin_escape($rental['nama_paket']) ?></td>
                                 <td class="text-nowrap">
-                                    <span class="badge <?= $metodeBadge ?> rounded-pill px-3 py-1">
+                                    <span class="badge <?= $item['metodeBadge'] ?> rounded-pill px-3 py-1">
                                         <?= admin_escape(strtoupper($rental['metode_pembayaran'])) ?>
                                     </span>
                                 </td>
@@ -351,7 +416,7 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
 </section>
 
 <section class="card border-0 shadow-sm rounded-4 mb-4">
-    <div class="card-body p-4">
+    <div class="card-body p-3 p-md-4">
         <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
             <div>
                 <h2 class="h5 fw-bold mb-1">Rincian Denda Lunas · <?= admin_escape($month) ?></h2>
@@ -374,7 +439,62 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
                 </div>
             </div>
 
-            <div class="table-responsive">
+            <?php
+            $preparedFines = [];
+            foreach ($paidFines as $fine) {
+                $pencatat = $fine['pencatat_bayar'] ?: 'Tidak tercatat';
+                $searchFine = strtolower(
+                    ($fine['id_sewa'] ?? '') . ' ' .
+                    ($fine['nama_pelanggan'] ?? '') . ' ' .
+                    $pencatat
+                );
+                $preparedFines[] = [
+                    'raw'      => $fine,
+                    'pencatat' => $pencatat,
+                    'search'   => $searchFine,
+                ];
+            }
+            ?>
+
+            <!-- TAMPILAN MOBILE: KARTU VERTIKAL -->
+            <div class="d-md-none d-flex flex-column gap-3" id="listDendaLunasMobile">
+                <?php foreach ($preparedFines as $item):
+                    $fine = $item['raw'];
+                ?>
+                    <article class="laporan-mobile-card denda-lunas-card border rounded-4 p-3 bg-white shadow-sm"
+                        data-search="<?= admin_escape($item['search']) ?>">
+                        <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                            <span class="fw-bold text-primary"><?= admin_escape($fine['id_sewa']) ?></span>
+                            <span class="badge bg-danger-subtle text-danger-emphasis rounded-pill px-3 py-1 flex-shrink-0">
+                                <?= (int) $fine['keterlambatan_jam'] ?> jam
+                            </span>
+                        </div>
+
+                        <div class="mb-2">
+                            <div class="fw-bold text-dark fs-6 lh-sm"><?= admin_escape($fine['nama_pelanggan']) ?></div>
+                            <small class="text-muted d-block mt-1">
+                                <i class="bi bi-person-check me-1"></i>Pencatat: <?= admin_escape($item['pencatat']) ?>
+                            </small>
+                        </div>
+
+                        <div class="row g-2 pt-2 mt-2 border-top align-items-start">
+                            <div class="col-6">
+                                <small class="text-muted d-block">Jumlah Denda</small>
+                                <div class="fw-bold text-success fs-6 lh-sm my-1"><?= admin_money($fine['total_denda']) ?></div>
+                            </div>
+                            <div class="col-6 text-end">
+                                <small class="text-muted d-block">Waktu Bayar</small>
+                                <small class="text-dark fw-semibold d-block my-1"><?= admin_escape(admin_format_datetime($fine['waktu_bayar'])) ?></small>
+                            </div>
+                        </div>
+                    </article>
+                <?php endforeach; ?>
+                <div id="emptyDendaLunasCard" class="text-center text-muted py-4 border rounded-4 bg-light d-none">
+                    Tidak ada denda lunas yang cocok dengan pencarian.
+                </div>
+            </div>
+
+            <div class="table-responsive d-none d-md-block">
                 <table class="table table-hover align-middle mb-0" id="tabelDendaLunas">
                     <thead class="table-light text-muted">
                         <tr>
@@ -387,15 +507,10 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
                         </tr>
                     </thead>
                     <tbody>
-                        <?php foreach ($paidFines as $fine):
-                            $pencatat = $fine['pencatat_bayar'] ?: 'Tidak tercatat';
-                            $searchFine = strtolower(
-                                ($fine['id_sewa'] ?? '') . ' ' .
-                                ($fine['nama_pelanggan'] ?? '') . ' ' .
-                                $pencatat
-                            );
+                        <?php foreach ($preparedFines as $item):
+                            $fine = $item['raw'];
                         ?>
-                            <tr class="denda-lunas-row" data-search="<?= admin_escape($searchFine) ?>">
+                            <tr class="denda-lunas-row" data-search="<?= admin_escape($item['search']) ?>">
                                 <td class="text-nowrap"><?= admin_escape(admin_format_datetime($fine['waktu_bayar'])) ?></td>
                                 <td class="text-nowrap fw-bold text-primary"><?= admin_escape($fine['id_sewa']) ?></td>
                                 <td class="fw-semibold text-dark"><?= admin_escape($fine['nama_pelanggan']) ?></td>
@@ -404,7 +519,7 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
                                         <?= (int) $fine['keterlambatan_jam'] ?> jam
                                     </span>
                                 </td>
-                                <td><?= admin_escape($pencatat) ?></td>
+                                <td><?= admin_escape($item['pencatat']) ?></td>
                                 <td class="text-end text-nowrap fw-bold text-success"><?= admin_money($fine['total_denda']) ?></td>
                             </tr>
                         <?php endforeach; ?>
@@ -423,9 +538,8 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
     </div>
 </section>
 
-<!-- 3. RINCIAN PENGELUARAN -->
 <section class="card border-0 shadow-sm rounded-4">
-    <div class="card-body p-4">
+    <div class="card-body p-3 p-md-4">
         <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
             <div>
                 <h2 class="h5 fw-bold mb-1">Rincian Pengeluaran · <?= admin_escape($month) ?></h2>
@@ -447,7 +561,7 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
             <p class="text-muted mb-0">Tidak ada pengeluaran pada periode ini.</p>
         <?php else: ?>
             <div class="row g-2 justify-content-end mb-3">
-                <div class="col-6 col-md-3 col-lg-2">
+                <div class="col-12 col-md-3 col-lg-2">
                     <select class="form-select form-select-sm" id="filterKategoriPengeluaran" aria-label="Filter kategori pengeluaran">
                         <option value="all">Semua kategori</option>
                         <?php foreach ($expenseCategories as $cat): ?>
@@ -463,7 +577,60 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
                 </div>
             </div>
 
-            <div class="table-responsive">
+            <?php
+            $preparedExpenses = [];
+            foreach ($expenses as $expense) {
+                $katRaw = strtolower(trim((string) ($expense['kategori'] ?? '')));
+                $searchExp = strtolower(
+                    ($expense['tanggal'] ?? '') . ' ' .
+                    ($expense['kategori'] ?? '') . ' ' .
+                    ($expense['keterangan'] ?? '') . ' ' .
+                    ($expense['pencatat'] ?? '')
+                );
+                $preparedExpenses[] = [
+                    'raw'    => $expense,
+                    'katRaw' => $katRaw,
+                    'search' => $searchExp,
+                ];
+            }
+            ?>
+
+            <div class="d-md-none d-flex flex-column gap-3" id="listPengeluaranMobile">
+                <?php foreach ($preparedExpenses as $item):
+                    $expense = $item['raw'];
+                ?>
+                    <article class="laporan-mobile-card pengeluaran-card border rounded-4 p-3 bg-white shadow-sm"
+                        data-kategori="<?= admin_escape($item['katRaw']) ?>"
+                        data-search="<?= admin_escape($item['search']) ?>">
+                        <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                            <span class="badge bg-secondary-subtle text-secondary-emphasis rounded-pill px-3 py-1">
+                                <?= admin_escape($expense['kategori']) ?>
+                            </span>
+                            <small class="text-muted flex-shrink-0">
+                                <i class="bi bi-calendar3 me-1"></i><?= admin_escape($expense['tanggal']) ?>
+                            </small>
+                        </div>
+
+                        <div class="mb-2">
+                            <div class="fw-semibold text-dark fs-6 lh-sm"><?= admin_escape($expense['keterangan'] ?: '-') ?></div>
+                            <small class="text-muted d-block mt-1">
+                                <i class="bi bi-person me-1"></i>Dicatat oleh: <?= admin_escape($expense['pencatat']) ?>
+                            </small>
+                        </div>
+
+                        <div class="pt-2 mt-2 border-top d-flex justify-content-between align-items-center">
+                            <small class="text-muted">Jumlah Pengeluaran</small>
+                            <div class="fw-bold text-danger fs-6"><?= admin_money($expense['jumlah_biaya']) ?></div>
+                        </div>
+                    </article>
+                <?php endforeach; ?>
+                <div id="emptyPengeluaranCard" class="text-center text-muted py-4 border rounded-4 bg-light d-none">
+                    Tidak ada pengeluaran yang cocok dengan filter pencarian.
+                </div>
+            </div>
+
+            <!-- TAMPILAN DESKTOP / TABLET: TABEL -->
+            <div class="table-responsive d-none d-md-block">
                 <table class="table table-hover align-middle mb-0" id="tabelPengeluaran">
                     <thead class="table-light text-muted">
                         <tr>
@@ -475,18 +642,12 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
                         </tr>
                     </thead>
                     <tbody>
-                        <?php foreach ($expenses as $expense):
-                            $katRaw = strtolower(trim((string) ($expense['kategori'] ?? '')));
-                            $searchExp = strtolower(
-                                ($expense['tanggal'] ?? '') . ' ' .
-                                ($expense['kategori'] ?? '') . ' ' .
-                                ($expense['keterangan'] ?? '') . ' ' .
-                                ($expense['pencatat'] ?? '')
-                            );
+                        <?php foreach ($preparedExpenses as $item):
+                            $expense = $item['raw'];
                         ?>
                             <tr class="pengeluaran-row"
-                                data-kategori="<?= admin_escape($katRaw) ?>"
-                                data-search="<?= admin_escape($searchExp) ?>">
+                                data-kategori="<?= admin_escape($item['katRaw']) ?>"
+                                data-search="<?= admin_escape($item['search']) ?>">
                                 <td class="text-nowrap"><?= admin_escape($expense['tanggal']) ?></td>
                                 <td class="text-nowrap">
                                     <span class="badge bg-secondary-subtle text-secondary-emphasis rounded-pill px-3 py-1">
@@ -515,7 +676,7 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
 
 <?php if ($branchId): ?>
     <div class="modal fade" id="modalPengeluaran" tabindex="-1" aria-labelledby="judulModalPengeluaran" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
             <div class="modal-content border-0 rounded-4 shadow">
                 <form method="post">
                     <input type="hidden" name="action" value="create_expense">
@@ -600,38 +761,50 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
             pagingEl.appendChild(createPageItem('»', currentPage + 1, onSelect, currentPage === totalPages));
         }
 
-        function setupFilteredTable({
+        function setupDualFilteredList({
             rowSelector,
+            cardSelector,
             searchId,
             selectId = null,
             dataAttr = null,
-            emptyId,
+            emptyRowId,
+            emptyCardId,
             infoId,
             pagingId,
             itemLabel = 'data',
-            perPage = 5
+            desktopPerPage = 5,
+            mobilePerPage = 2,
+            mobileBreakpoint = 768
         }) {
             const allRows = Array.from(document.querySelectorAll(rowSelector));
+            const allCards = Array.from(document.querySelectorAll(cardSelector));
             const searchEl = document.getElementById(searchId);
             const selectEl = selectId ? document.getElementById(selectId) : null;
-            const emptyEl = document.getElementById(emptyId);
+            const emptyRowEl = document.getElementById(emptyRowId);
+            const emptyCardEl = document.getElementById(emptyCardId);
             const infoEl = document.getElementById(infoId);
             const pagingEl = document.getElementById(pagingId);
-            if (!allRows.length || !infoEl || !pagingEl) return;
+
+            if ((!allRows.length && !allCards.length) || !infoEl || !pagingEl) return;
 
             let currentPage = 1;
+            const getPerPage = () => (window.innerWidth < mobileBreakpoint ? mobilePerPage : desktopPerPage);
+
+            function matchesFilter(el, q, filterVal) {
+                const matchFilter = filterVal === 'all' || !dataAttr || (el.dataset[dataAttr] || '') === filterVal;
+                const matchSearch = !q || (el.dataset.search || '').includes(q);
+                return matchFilter && matchSearch;
+            }
 
             function render() {
+                const perPage = getPerPage();
                 const q = (searchEl?.value || '').trim().toLowerCase();
                 const filterVal = selectEl ? (selectEl.value || 'all').toLowerCase() : 'all';
 
-                const filtered = allRows.filter(tr => {
-                    const matchFilter = filterVal === 'all' || !dataAttr || (tr.dataset[dataAttr] || '') === filterVal;
-                    const matchSearch = !q || (tr.dataset.search || '').includes(q);
-                    return matchFilter && matchSearch;
-                });
+                const filteredRows = allRows.filter(tr => matchesFilter(tr, q, filterVal));
+                const filteredCards = allCards.filter(card => matchesFilter(card, q, filterVal));
 
-                const totalItems = filtered.length;
+                const totalItems = Math.max(filteredRows.length, filteredCards.length);
                 const totalPages = Math.max(1, Math.ceil(totalItems / perPage));
                 if (currentPage > totalPages) currentPage = totalPages;
 
@@ -639,10 +812,16 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
                 const endIdx = startIdx + perPage;
 
                 allRows.forEach(tr => tr.classList.add('d-none'));
-                filtered.slice(startIdx, endIdx).forEach(tr => tr.classList.remove('d-none'));
+                filteredRows.slice(startIdx, endIdx).forEach(tr => tr.classList.remove('d-none'));
 
-                if (emptyEl) {
-                    emptyEl.classList.toggle('d-none', totalItems > 0);
+                allCards.forEach(card => card.classList.add('d-none'));
+                filteredCards.slice(startIdx, endIdx).forEach(card => card.classList.remove('d-none'));
+
+                if (emptyRowEl) {
+                    emptyRowEl.classList.toggle('d-none', totalItems > 0);
+                }
+                if (emptyCardEl) {
+                    emptyCardEl.classList.toggle('d-none', totalItems > 0);
                 }
 
                 infoEl.textContent = totalItems === 0
@@ -665,41 +844,60 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
                 render();
             });
 
+            let lastIsMobile = window.innerWidth < mobileBreakpoint;
+            window.addEventListener('resize', () => {
+                const isMobile = window.innerWidth < mobileBreakpoint;
+                if (isMobile !== lastIsMobile) {
+                    lastIsMobile = isMobile;
+                    currentPage = 1;
+                    render();
+                }
+            });
+
             render();
         }
 
-        setupFilteredTable({
+        setupDualFilteredList({
             rowSelector: '#tabelSewaLunas tbody tr.sewa-lunas-row',
+            cardSelector: '#listSewaLunasMobile article.sewa-lunas-card',
             searchId: 'cariSewaLunas',
             selectId: 'filterMetodeSewa',
             dataAttr: 'metode',
-            emptyId: 'emptySewaLunas',
+            emptyRowId: 'emptySewaLunas',
+            emptyCardId: 'emptySewaLunasCard',
             infoId: 'infoSewaLunas',
             pagingId: 'pagingSewaLunas',
             itemLabel: 'transaksi',
-            perPage: 5
+            desktopPerPage: 5,
+            mobilePerPage: 2
         });
 
-        setupFilteredTable({
+        setupDualFilteredList({
             rowSelector: '#tabelDendaLunas tbody tr.denda-lunas-row',
+            cardSelector: '#listDendaLunasMobile article.denda-lunas-card',
             searchId: 'cariDendaLunas',
-            emptyId: 'emptyDendaLunas',
+            emptyRowId: 'emptyDendaLunas',
+            emptyCardId: 'emptyDendaLunasCard',
             infoId: 'infoDendaLunas',
             pagingId: 'pagingDendaLunas',
             itemLabel: 'denda',
-            perPage: 5
+            desktopPerPage: 5,
+            mobilePerPage: 2
         });
 
-        setupFilteredTable({
+        setupDualFilteredList({
             rowSelector: '#tabelPengeluaran tbody tr.pengeluaran-row',
+            cardSelector: '#listPengeluaranMobile article.pengeluaran-card',
             searchId: 'cariPengeluaran',
             selectId: 'filterKategoriPengeluaran',
             dataAttr: 'kategori',
-            emptyId: 'emptyPengeluaran',
+            emptyRowId: 'emptyPengeluaran',
+            emptyCardId: 'emptyPengeluaranCard',
             infoId: 'infoPengeluaran',
             pagingId: 'pagingPengeluaran',
             itemLabel: 'pengeluaran',
-            perPage: 5
+            desktopPerPage: 5,
+            mobilePerPage: 2
         });
     });
 </script>

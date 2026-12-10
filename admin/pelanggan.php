@@ -117,6 +117,10 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
         box-shadow: none;
         border-color: #cbd5e1;
     }
+    .pending-card,
+    .cust-card {
+        transition: border-color .15s ease, box-shadow .15s ease;
+    }
 </style>
 
 <?php if ($branchError): ?>
@@ -146,7 +150,67 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                         <input type="search" class="form-control border-start-0 rounded-end-pill pe-3" id="cariPending" placeholder="Cari nama, email, WA...">
                     </div>
 
-                    <div class="table-responsive">
+                    <?php
+                    $preparedPending = [];
+                    foreach ($pending as $customer) {
+                        $searchPending = strtolower(
+                            ($customer['nama'] ?? '') . ' ' .
+                            ($customer['email'] ?? '') . ' ' .
+                            ($customer['no_wa'] ?? '')
+                        );
+                        $preparedPending[] = [
+                            'raw'    => $customer,
+                            'search' => $searchPending,
+                        ];
+                    }
+                    ?>
+
+                    <!-- TAMPILAN MOBILE: KARTU VERTIKAL -->
+                    <div class="d-md-none d-flex flex-column gap-3" id="listPendingMobile">
+                        <?php foreach ($preparedPending as $item):
+                            $customer = $item['raw'];
+                        ?>
+                            <article class="pending-card border rounded-4 p-3 bg-white shadow-sm" data-search="<?= admin_escape($item['search']) ?>">
+                                <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                                    <span class="tag-mini bg-warning-subtle text-warning-emphasis">Akun Baru</span>
+                                    <small class="text-muted">
+                                        <i class="bi bi-clock me-1"></i><?= admin_escape(admin_format_datetime($customer['created_at'])) ?>
+                                    </small>
+                                </div>
+
+                                <div class="mb-2">
+                                    <div class="fw-bold text-dark fs-6 lh-sm"><?= admin_escape($customer['nama']) ?></div>
+                                    <small class="text-muted d-block mt-1 text-truncate">
+                                        <i class="bi bi-envelope me-1"></i><?= admin_escape($customer['email']) ?>
+                                    </small>
+                                    <small class="d-block mt-1">
+                                        <?php if (!empty($customer['no_wa'])): ?>
+                                            <span class="text-dark"><i class="bi bi-whatsapp text-success me-1"></i><?= admin_escape($customer['no_wa']) ?></span>
+                                        <?php else: ?>
+                                            <span class="text-muted"><i class="bi bi-whatsapp me-1"></i>-</span>
+                                        <?php endif; ?>
+                                    </small>
+                                </div>
+
+                                <div class="pt-2 mt-2 border-top">
+                                    <form method="post">
+                                        <?= csrf_field() ?>
+                                        <?php if ($branchId): ?><input type="hidden" name="branch_id" value="<?= $branchId ?>"><?php endif; ?>
+                                        <input type="hidden" name="id_user" value="<?= (int)$customer['id_user'] ?>">
+                                        <button class="btn btn-sm btn-success rounded-pill w-100 shadow-sm fw-semibold" type="submit">
+                                            <i class="bi bi-check2-circle me-1"></i> Verifikasi Akun
+                                        </button>
+                                    </form>
+                                </div>
+                            </article>
+                        <?php endforeach; ?>
+                        <div id="emptyPendingCard" class="text-center text-muted py-4 border rounded-4 bg-light d-none">
+                            Tidak ada akun yang cocok dengan pencarian.
+                        </div>
+                    </div>
+
+                    <!-- TAMPILAN DESKTOP / TABLET: TABEL -->
+                    <div class="table-responsive d-none d-md-block">
                         <table class="table table-hover pelanggan-table mb-0" id="tabelPending">
                             <thead>
                                 <tr>
@@ -157,14 +221,10 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                                 </tr>
                             </thead>
                             <tbody>
-                                <?php foreach ($pending as $customer):
-                                    $searchPending = strtolower(
-                                        ($customer['nama'] ?? '') . ' ' .
-                                        ($customer['email'] ?? '') . ' ' .
-                                        ($customer['no_wa'] ?? '')
-                                    );
+                                <?php foreach ($preparedPending as $item):
+                                    $customer = $item['raw'];
                                 ?>
-                                    <tr class="pending-row" data-search="<?= admin_escape($searchPending) ?>">
+                                    <tr class="pending-row" data-search="<?= admin_escape($item['search']) ?>">
                                         <td>
                                             <div class="cust-truncate-box">
                                                 <div class="mb-1">
@@ -240,7 +300,69 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                         <input type="search" class="form-control border-start-0 rounded-end-pill pe-3" id="cariPelanggan" placeholder="Cari nama, email, WA...">
                     </div>
 
-                    <div class="table-responsive">
+                    <?php
+                    $preparedCustomers = [];
+                    foreach ($customers as $customer) {
+                        $hasTx = (int)$customer['jumlah_transaksi'] > 0;
+                        $searchCust = strtolower(
+                            ($customer['nama'] ?? '') . ' ' .
+                            ($customer['email'] ?? '') . ' ' .
+                            ($customer['no_wa'] ?? '')
+                        );
+                        $preparedCustomers[] = [
+                            'raw'    => $customer,
+                            'hasTx'  => $hasTx,
+                            'search' => $searchCust,
+                        ];
+                    }
+                    ?>
+
+                    <!-- TAMPILAN MOBILE: KARTU VERTIKAL -->
+                    <div class="d-md-none d-flex flex-column gap-3" id="listPelangganMobile">
+                        <?php foreach ($preparedCustomers as $item):
+                            $customer = $item['raw'];
+                        ?>
+                            <article class="cust-card border rounded-4 p-3 bg-white shadow-sm" data-search="<?= admin_escape($item['search']) ?>">
+                                <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                                    <span class="tag-mini <?= $item['hasTx'] ? 'bg-primary-subtle text-primary' : 'bg-secondary-subtle text-secondary-emphasis' ?>">
+                                        <?= $item['hasTx'] ? 'Member Aktif' : 'Pelanggan Baru' ?>
+                                    </span>
+                                    <small class="text-muted">
+                                        <?= admin_escape(admin_format_datetime($customer['transaksi_terakhir'])) ?>
+                                    </small>
+                                </div>
+
+                                <div class="mb-2">
+                                    <div class="fw-bold text-dark fs-6 lh-sm"><?= admin_escape($customer['nama']) ?></div>
+                                    <small class="text-muted d-block mt-1 text-truncate">
+                                        <i class="bi bi-envelope me-1"></i><?= admin_escape($customer['email']) ?>
+                                    </small>
+                                    <?php if (!empty($customer['no_wa'])): ?>
+                                        <small class="text-dark d-block mt-1">
+                                            <i class="bi bi-whatsapp text-success me-1"></i><?= admin_escape($customer['no_wa']) ?>
+                                        </small>
+                                    <?php endif; ?>
+                                </div>
+
+                                <div class="row g-2 pt-2 mt-2 border-top align-items-start">
+                                    <div class="col-6">
+                                        <small class="text-muted d-block">Total Transaksi</small>
+                                        <div class="fw-bold text-dark fs-6 lh-sm my-1"><?= (int)$customer['jumlah_transaksi'] ?></div>
+                                    </div>
+                                    <div class="col-6 text-end">
+                                        <small class="text-muted d-block">Total Dibelanjakan</small>
+                                        <div class="fw-bold text-primary fs-6 lh-sm my-1"><?= admin_money($customer['total_pengeluaran']) ?></div>
+                                    </div>
+                                </div>
+                            </article>
+                        <?php endforeach; ?>
+                        <div id="emptyCustCard" class="text-center text-muted py-4 border rounded-4 bg-light d-none">
+                            Tidak ada pelanggan yang cocok dengan pencarian.
+                        </div>
+                    </div>
+
+                    <!-- TAMPILAN DESKTOP / TABLET: TABEL -->
+                    <div class="table-responsive d-none d-md-block">
                         <table class="table table-hover pelanggan-table mb-0" id="tabelPelanggan">
                             <thead>
                                 <tr>
@@ -251,20 +373,15 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                                 </tr>
                             </thead>
                             <tbody>
-                                <?php foreach ($customers as $customer):
-                                    $hasTx = (int)$customer['jumlah_transaksi'] > 0;
-                                    $searchCust = strtolower(
-                                        ($customer['nama'] ?? '') . ' ' .
-                                        ($customer['email'] ?? '') . ' ' .
-                                        ($customer['no_wa'] ?? '')
-                                    );
+                                <?php foreach ($preparedCustomers as $item):
+                                    $customer = $item['raw'];
                                 ?>
-                                    <tr class="cust-row" data-search="<?= admin_escape($searchCust) ?>">
+                                    <tr class="cust-row" data-search="<?= admin_escape($item['search']) ?>">
                                         <td>
                                             <div class="cust-truncate-box">
                                                 <div class="mb-1">
-                                                    <span class="tag-mini <?= $hasTx ? 'bg-primary-subtle text-primary' : 'bg-secondary-subtle text-secondary-emphasis' ?>">
-                                                        <?= $hasTx ? 'Member Aktif' : 'Pelanggan Baru' ?>
+                                                    <span class="tag-mini <?= $item['hasTx'] ? 'bg-primary-subtle text-primary' : 'bg-secondary-subtle text-secondary-emphasis' ?>">
+                                                        <?= $item['hasTx'] ? 'Member Aktif' : 'Pelanggan Baru' ?>
                                                     </span>
                                                 </div>
                                                 <div class="fw-bold text-dark text-truncate" title="<?= admin_escape($customer['nama']) ?>">
@@ -299,24 +416,31 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
 
 <script>
     document.addEventListener('DOMContentLoaded', () => {
-        function setupTablePagination({
+        function setupDualPagination({
             rowSelector,
+            cardSelector,
             infoId,
             pagingId,
             itemLabel = 'data',
             searchInputId = null,
             emptyRowId = null,
-            perPage = 5
+            emptyCardId = null,
+            desktopPerPage = 5,
+            mobilePerPage = 2,
+            mobileBreakpoint = 768
         }) {
             const allRows = Array.from(document.querySelectorAll(rowSelector));
+            const allCards = Array.from(document.querySelectorAll(cardSelector));
             const infoEl = document.getElementById(infoId);
             const pagingEl = document.getElementById(pagingId);
             const searchInput = searchInputId ? document.getElementById(searchInputId) : null;
             const emptyRow = emptyRowId ? document.getElementById(emptyRowId) : null;
+            const emptyCard = emptyCardId ? document.getElementById(emptyCardId) : null;
 
-            if (!allRows.length || !infoEl || !pagingEl) return;
+            if ((!allRows.length && !allCards.length) || !infoEl || !pagingEl) return;
 
             let currentPage = 1;
+            const getPerPage = () => (window.innerWidth < mobileBreakpoint ? mobilePerPage : desktopPerPage);
 
             function createPageItem(label, targetPage, disabled = false, active = false) {
                 const li = document.createElement('li');
@@ -336,12 +460,12 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
             }
 
             function render() {
+                const perPage = getPerPage();
                 const q = (searchInput?.value || '').trim().toLowerCase();
-                const filtered = allRows.filter(tr => {
-                    return !q || (tr.dataset.search || '').includes(q);
-                });
+                const filteredRows = allRows.filter(tr => !q || (tr.dataset.search || '').includes(q));
+                const filteredCards = allCards.filter(card => !q || (card.dataset.search || '').includes(q));
 
-                const totalItems = filtered.length;
+                const totalItems = Math.max(filteredRows.length, filteredCards.length);
                 const totalPages = Math.max(1, Math.ceil(totalItems / perPage));
                 if (currentPage > totalPages) currentPage = totalPages;
 
@@ -349,10 +473,16 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                 const endIdx = startIdx + perPage;
 
                 allRows.forEach(tr => tr.classList.add('d-none'));
-                filtered.slice(startIdx, endIdx).forEach(tr => tr.classList.remove('d-none'));
+                filteredRows.slice(startIdx, endIdx).forEach(tr => tr.classList.remove('d-none'));
+
+                allCards.forEach(card => card.classList.add('d-none'));
+                filteredCards.slice(startIdx, endIdx).forEach(card => card.classList.remove('d-none'));
 
                 if (emptyRow) {
                     emptyRow.classList.toggle('d-none', totalItems > 0);
+                }
+                if (emptyCard) {
+                    emptyCard.classList.toggle('d-none', totalItems > 0);
                 }
 
                 infoEl.textContent = totalItems === 0
@@ -393,27 +523,43 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                 render();
             });
 
+            let lastIsMobile = window.innerWidth < mobileBreakpoint;
+            window.addEventListener('resize', () => {
+                const isMobile = window.innerWidth < mobileBreakpoint;
+                if (isMobile !== lastIsMobile) {
+                    lastIsMobile = isMobile;
+                    currentPage = 1;
+                    render();
+                }
+            });
+
             render();
         }
 
-        setupTablePagination({
+        setupDualPagination({
             rowSelector: '#tabelPending tbody tr.pending-row',
+            cardSelector: '#listPendingMobile article.pending-card',
             infoId: 'infoPending',
             pagingId: 'pagingPending',
             itemLabel: 'akun',
             searchInputId: 'cariPending',
             emptyRowId: 'emptyPendingRow',
-            perPage: 5
+            emptyCardId: 'emptyPendingCard',
+            desktopPerPage: 5,
+            mobilePerPage: 2
         });
 
-        setupTablePagination({
+        setupDualPagination({
             rowSelector: '#tabelPelanggan tbody tr.cust-row',
+            cardSelector: '#listPelangganMobile article.cust-card',
             infoId: 'infoPelanggan',
             pagingId: 'pagingPelanggan',
             itemLabel: 'pelanggan',
             searchInputId: 'cariPelanggan',
             emptyRowId: 'emptyCustRow',
-            perPage: 5
+            emptyCardId: 'emptyCustCard',
+            desktopPerPage: 5,
+            mobilePerPage: 2
         });
     });
 </script>
