@@ -21,3 +21,15 @@ CURRENT_TIMESTAMP
 *.log
 .DS_Store
 Thumbs.db
+
+# Playwright
+node_modules/
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+/playwright/.auth/
+/tests/
+package-lock.json
+package.json
+playwright.config.js

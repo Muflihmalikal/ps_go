@@ -1,57 +1,577 @@
 <?php
 require_once __DIR__ . '/_common.php';
 
+function dashboard_owner_data(PDO $pdo, int $hari): array
+{
+    $sampai  = new DateTimeImmutable('today', new DateTimeZone('Asia/Jakarta'));
+    $dari    = $sampai->modify('-' . ($hari - 1) . ' days');
+    $rentang = ['dari' => $dari->format('Y-m-d'), 'sampai' => $sampai->format('Y-m-d')];
+
+    $sqlOmzet = <<<'SQL_OMZET'
+        WITH r AS (
+            SELECT CAST(:dari AS date) AS dari, CAST(:sampai AS date) AS sampai
+        ), sewa AS (
+            SELECT p.id_cabang,
+                   SUM(p.total_biaya) AS omzet_sewa,
+                   COUNT(*)           AS jumlah_sewa
+              FROM penyewaan p
+              JOIN pembayaran b ON b.id_sewa = p.id_sewa AND b.status_bayar = 'lunas'
+             CROSS JOIN r
+             WHERE p.status_sewa NOT IN ('ditolak', 'dibatalkan')
+               AND (p.waktu_mulai AT TIME ZONE 'Asia/Jakarta')::date BETWEEN r.dari AND r.sampai
+             GROUP BY p.id_cabang
+        ), denda_lunas AS (
+            SELECT p.id_cabang, SUM(d.total_denda) AS omzet_denda
+              FROM denda d
+              JOIN penyewaan p ON p.id_sewa = d.id_sewa
+             CROSS JOIN r
+             WHERE d.status_denda = 'lunas'
+               AND (d.waktu_bayar AT TIME ZONE 'Asia/Jakarta')::date BETWEEN r.dari AND r.sampai
+             GROUP BY p.id_cabang
+        )
+        SELECT c.id_cabang,
+               c.nama_cabang,
+               COALESCE(s.omzet_sewa, 0)   AS omzet_sewa,
+               COALESCE(s.jumlah_sewa, 0)  AS jumlah_sewa,
+               COALESCE(dl.omzet_denda, 0) AS omzet_denda
+          FROM cabang c
+          LEFT JOIN sewa s         ON s.id_cabang  = c.id_cabang
+          LEFT JOIN denda_lunas dl ON dl.id_cabang = c.id_cabang
+         WHERE c.is_active
+         ORDER BY COALESCE(s.omzet_sewa, 0) + COALESCE(dl.omzet_denda, 0) DESC, c.nama_cabang
+        SQL_OMZET;
+
+    $sqlTren = <<<'SQL_TREN'
+        SELECT to_char(h.tgl, 'YYYY-MM-DD') AS tgl,
+               c.id_cabang,
+               COUNT(p.id_sewa)             AS jumlah
+          FROM cabang c
+         CROSS JOIN generate_series(CAST(:dari AS date), CAST(:sampai AS date), interval '1 day') AS h(tgl)
+          LEFT JOIN penyewaan p
+                 ON p.id_cabang = c.id_cabang
+                AND (p.waktu_mulai AT TIME ZONE 'Asia/Jakarta')::date = h.tgl::date
+                AND p.status_sewa NOT IN ('menunggu', 'ditolak', 'dibatalkan')
+         WHERE c.is_active
+         GROUP BY h.tgl, c.id_cabang
+         ORDER BY h.tgl, c.id_cabang
+        SQL_TREN;
+
+    $sqlOkupansi = <<<'SQL_OKUPANSI'
+        WITH unit AS (
+            SELECT u.id_unit, c.id_cabang, c.nama_cabang, ps.kategori,
+                   (u.status_unit IN ('tersedia', 'disewa')) AS beroperasi,
+                   EXISTS (
+                       SELECT 1
+                         FROM penyewaan_unit pu
+                         JOIN penyewaan s ON s.id_sewa = pu.id_sewa
+                        WHERE pu.id_unit = u.id_unit
+                          AND pu.aktif
+                          AND s.status_sewa IN ('siap', 'diantar', 'sampai', 'aktif', 'habis', 'terlambat')
+                          AND pu.waktu_mulai <= now()
+                   ) AS terpakai
+              FROM unit_ps u
+              JOIN paket_sewa ps ON ps.id_paket = u.id_paket
+              JOIN cabang c      ON c.id_cabang = u.id_cabang AND c.is_active
+             WHERE ps.kategori IN ('ps3', 'ps4', 'ps5', 'playbox')
+        )
+        SELECT kategori, id_cabang, nama_cabang,
+               COUNT(*) FILTER (WHERE beroperasi)             AS total_unit,
+               COUNT(*) FILTER (WHERE beroperasi AND terpakai) AS unit_terpakai
+          FROM unit
+         GROUP BY kategori, id_cabang, nama_cabang
+         ORDER BY nama_cabang
+        SQL_OKUPANSI;
+
+    $sqlTunggakan = <<<'SQL_TUNGGAKAN'
+        SELECT COUNT(*)                         AS jumlah,
+               COALESCE(SUM(d.total_denda), 0)  AS total
+          FROM denda d
+          JOIN penyewaan p ON p.id_sewa = d.id_sewa
+          JOIN cabang c    ON c.id_cabang = p.id_cabang AND c.is_active
+         WHERE d.status_denda = 'belum_bayar'
+        SQL_TUNGGAKAN;
+
+    // Omzet per cabang
+    $st = $pdo->prepare($sqlOmzet);
+    $st->execute($rentang);
+    $omzet = [];
+    $namaCabang = [];
+    foreach ($st->fetchAll() as $r) {
+        $omzet[] = [
+            'nama'   => (string) $r['nama_cabang'],
+            'sewa'   => (float) $r['omzet_sewa'],
+            'denda'  => (float) $r['omzet_denda'],
+            'jumlah' => (int) $r['jumlah_sewa'],
+        ];
+        $namaCabang[(int) $r['id_cabang']] = (string) $r['nama_cabang'];
+    }
+
+    // Tren sewa harian, satu deret per cabang
+    $st = $pdo->prepare($sqlTren);
+    $st->execute($rentang);
+    $labels = [];
+    $deret  = [];
+    foreach ($st->fetchAll() as $r) {
+        $labels[$r['tgl']] = true;
+        $deret[(int) $r['id_cabang']][] = (int) $r['jumlah'];
+    }
+    $labelTampil = [];
+    foreach (array_keys($labels) as $tgl) {
+        $labelTampil[] = (new DateTimeImmutable($tgl))->format('d M');
+    }
+    $series = [];
+    foreach ($deret as $idCabang => $data) {
+        $series[] = ['nama' => $namaCabang[$idCabang] ?? ('Cabang ' . $idCabang), 'data' => $data];
+    }
+
+    // Okupansi unit saat ini
+    $okupansi = [];
+    foreach (['ps3' => 'PS3', 'ps4' => 'PS4', 'ps5' => 'PS5', 'playbox' => 'PlayBox'] as $kode => $label) {
+        $okupansi[$kode] = ['label' => $label, 'total' => 0, 'terpakai' => 0, 'cabang' => []];
+    }
+    $st = $pdo->query($sqlOkupansi);
+    foreach ($st->fetchAll() as $r) {
+        $k = $r['kategori'];
+        if (!isset($okupansi[$k])) {
+            continue;
+        }
+        $total = (int) $r['total_unit'];
+        $pakai = (int) $r['unit_terpakai'];
+        $okupansi[$k]['total']    += $total;
+        $okupansi[$k]['terpakai'] += $pakai;
+        $okupansi[$k]['cabang'][]  = ['nama' => (string) $r['nama_cabang'], 'total' => $total, 'terpakai' => $pakai];
+    }
+    foreach ($okupansi as &$o) {
+        $o['persen'] = $o['total'] > 0 ? (int) round($o['terpakai'] / $o['total'] * 100) : null;
+    }
+    unset($o);
+
+    $tg = $pdo->query($sqlTunggakan)->fetch();
+
+    return [
+        'dari'     => $dari,
+        'sampai'   => $sampai,
+        'omzet'    => $omzet,
+        'tren'     => ['labels' => $labelTampil, 'series' => $series],
+        'okupansi' => $okupansi,
+        'tunggakan' => ['jumlah' => (int) ($tg['jumlah'] ?? 0), 'total' => (float) ($tg['total'] ?? 0)],
+    ];
+}
+
 $user = current_user();
 [$branches, $branchId, $branch, $branchError] = admin_branch_context($pdo, $user);
+
+$isOwner = ($user['role'] ?? '') === 'owner';
+$hari = (int) ($_GET['hari'] ?? 30);
+if (!in_array($hari, [7, 30, 90], true)) {
+    $hari = 30;
+}
+
+$dash      = null;
+$dashError = null;
+if ($isOwner) {
+    try {
+        $dash = dashboard_owner_data($pdo, $hari);
+    } catch (PDOException $e) {
+        error_log('Dashboard owner gagal dimuat: ' . $e->getMessage());
+        $dashError = 'Ringkasan cabang belum bisa dimuat. Coba muat ulang halaman.';
+    }
+}
+
 admin_page_header('Dashboard ' . ucfirst($user['role']), 'dashboard', $branch, $branches, $branchId);
 ?>
-<section class="mb-4">
-    <p class="text-muted">Selamat datang, <?= admin_escape($user['nama'] ?? '') ?>. Pilih menu untuk melanjutkan.</p>
+<?php
+$sekarang = (new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta')))->format('d M Y H:i') . ' WIB';
+$fmtTgl   = fn(DateTimeImmutable $d) => $d->format('d M Y');
+$urlHari  = fn(int $h) => '?' . http_build_query(array_filter(['hari' => $h, 'branch_id' => $branchId ?: null]));
+$cabangQ  = $branchId ? admin_branch_query($branchId) : '';
+$peran    = ucfirst((string) ($user['role'] ?? ''));
+?>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Mulish:wght@600;700;800&display=swap">
+
+<div class="dash">
+    <section class="ps-hero" aria-label="Sambutan">
+        <div>
+            <h2>Selamat datang, <?= admin_escape($user['nama'] ?? '') ?></h2>
+            <?php if ($isOwner && $dash): ?>
+                <p class="ps-hero-ket">Ringkasan semua cabang · <?= admin_escape($fmtTgl($dash['dari'])) ?> – <?= admin_escape($fmtTgl($dash['sampai'])) ?></p>
+            <?php else: ?>
+                <p class="ps-hero-ket">Pilih menu untuk melanjutkan.</p>
+            <?php endif; ?>
+            <div class="ps-hero-meta">
+                <span class="ps-pil"><i class="bi bi-person-badge" aria-hidden="true"></i> <?= admin_escape($peran) ?></span>
+                <?php if (!$isOwner && $branch): ?>
+                    <span class="ps-pil"><i class="bi bi-geo-alt" aria-hidden="true"></i> <?= admin_escape($branch['nama_cabang']) ?></span>
+                <?php endif; ?>
+                <span class="ps-pil tnum"><i class="bi bi-clock" aria-hidden="true"></i> <?= admin_escape($sekarang) ?></span>
+            </div>
+        </div>
+        <?php if ($isOwner && $dash): ?>
+            <nav class="ps-chip-group" aria-label="Periode ringkasan">
+                <?php foreach ([7, 30, 90] as $opsi): ?>
+                    <a href="<?= admin_escape($urlHari($opsi)) ?>" class="ps-chip" <?= $opsi === $hari ? 'aria-current="true"' : '' ?>><?= $opsi ?> hari</a>
+                <?php endforeach; ?>
+            </nav>
+        <?php endif; ?>
+    </section>
+
     <?php if ($branchError): ?>
-        <div class="alert alert-warning rounded-4"><?= admin_escape($branchError) ?></div>
+        <div class="alert alert-warning" role="alert"><?= admin_escape($branchError) ?></div>
     <?php endif; ?>
-</section>
-<div class="row g-3">
-    <div class="col-sm-6 col-xl-4">
-        <a href="penyewaan.php<?= $branchId ? admin_branch_query($branchId) : '' ?>" class="card card-body h-100 text-decoration-none shadow-sm">
-            <span class="fs-2 text-primary"><i class="bi bi-receipt"></i></span>
-            <h2 class="h5 text-dark mt-3">Kelola Penyewaan</h2>
-            <span class="text-muted">Pantau transaksi, pembayaran, dan status penyewaan.</span>
-        </a>
+
+    <?php if ($isOwner && $dashError): ?>
+        <div class="alert alert-warning" role="alert"><?= admin_escape($dashError) ?></div>
+    <?php elseif ($isOwner && $dash):
+        $omzet       = $dash['omzet'];
+        $totalOmzet  = array_sum(array_map(fn($c) => $c['sewa'] + $c['denda'], $omzet));
+        $totalSewa   = array_sum(array_map(fn($s) => array_sum($s['data']), $dash['tren']['series']));
+        $omzetKosong = $totalOmzet <= 0;
+        $trenKosong  = $totalSewa === 0;
+        $unitTotal   = array_sum(array_column($dash['okupansi'], 'total'));
+        $unitPakai   = array_sum(array_column($dash['okupansi'], 'terpakai'));
+        $tg          = $dash['tunggakan'];
+        $kpi = [
+            ['hijau', 'bi-cash-stack',          'Total Omzet',      admin_money($totalOmzet),                      'Sewa + denda lunas, ' . $hari . ' hari'],
+            ['amber', 'bi-receipt',             'Total Sewa',       number_format($totalSewa, 0, ',', '.'),        'Sewa terkonfirmasi, ' . $hari . ' hari'],
+            ['biru',  'bi-controller',          'Unit Dipakai',     $unitPakai . ' / ' . $unitTotal,               'Kondisi saat ini'],
+            ['koral', 'bi-exclamation-circle',  'Tunggakan Denda',  admin_money($tg['total']),                     $tg['jumlah'] . ' denda belum lunas'],
+        ];
+        $grafik = [
+            'omzet' => [
+                'labels' => array_column($omzet, 'nama'),
+                'sewa'   => array_column($omzet, 'sewa'),
+                'denda'  => array_column($omzet, 'denda'),
+            ],
+            'tren' => $dash['tren'],
+        ];
+    ?>
+        <div class="row g-3">
+            <?php foreach ($kpi as [$tone, $ikon, $label, $nilai, $ket]): ?>
+                <div class="col-6 col-xl-3">
+                    <div class="ps-kpi ps-kpi-<?= $tone ?>">
+                        <div class="ps-kpi-head">
+                            <span><?= admin_escape($label) ?></span>
+                            <span class="ps-kpi-ikon"><i class="bi <?= $ikon ?>" aria-hidden="true"></i></span>
+                        </div>
+                        <div class="ps-kpi-nilai"><?= admin_escape($nilai) ?></div>
+                        <div class="ps-kpi-ket"><?= admin_escape($ket) ?></div>
+                    </div>
+                </div>
+            <?php endforeach; ?>
+        </div>
+
+        <div id="grafikGagal" class="alert alert-warning d-none" role="alert">Grafik tidak bisa dimuat. Angka tetap tersedia pada tabel dan kartu.</div>
+
+        <div class="row g-3">
+            <div class="col-lg-5">
+                <section class="ps-card" aria-labelledby="judulOmzet">
+                    <div class="ps-card-head">
+                        <div>
+                            <h3 class="ps-card-judul" id="judulOmzet">Omzet per Cabang</h3>
+                            <p class="ps-card-ket">Sewa lunas + denda lunas, <?= $hari ?> hari terakhir</p>
+                        </div>
+                        <span class="ps-card-angka"><?= admin_escape(admin_money($totalOmzet)) ?></span>
+                    </div>
+                    <?php if ($omzetKosong): ?>
+                        <p class="ps-kosong">Belum ada transaksi lunas pada periode ini.</p>
+                    <?php else: ?>
+                        <div class="ps-grafik" style="height: 260px;">
+                            <canvas id="grafikOmzet" role="img" aria-label="Grafik batang omzet sewa dan denda per cabang"></canvas>
+                        </div>
+                        <div class="ps-tabel-bungkus">
+                            <table class="ps-tabel">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Cabang</th>
+                                        <th scope="col" class="kanan">Sewa</th>
+                                        <th scope="col" class="kanan">Denda</th>
+                                        <th scope="col" class="kanan">Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($omzet as $c): ?>
+                                        <tr>
+                                            <th scope="row"><?= admin_escape($c['nama']) ?></th>
+                                            <td class="kanan"><?= admin_escape(admin_money($c['sewa'])) ?></td>
+                                            <td class="kanan"><?= admin_escape(admin_money($c['denda'])) ?></td>
+                                            <td class="kanan"><strong><?= admin_escape(admin_money($c['sewa'] + $c['denda'])) ?></strong></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    <?php endif; ?>
+                </section>
+            </div>
+
+            <div class="col-lg-7">
+                <section class="ps-card" aria-labelledby="judulTren">
+                    <div class="ps-card-head">
+                        <div>
+                            <h3 class="ps-card-judul" id="judulTren">Tren Sewa Harian</h3>
+                            <p class="ps-card-ket">Jumlah sewa terkonfirmasi per hari, per cabang</p>
+                        </div>
+                        <span class="ps-card-angka"><?= number_format($totalSewa, 0, ',', '.') ?> sewa</span>
+                    </div>
+                    <?php if ($trenKosong): ?>
+                        <p class="ps-kosong">Belum ada penyewaan pada periode ini.</p>
+                    <?php else: ?>
+                        <div class="ps-grafik" style="height: 340px;">
+                            <canvas id="grafikTren" role="img" aria-label="Grafik garis jumlah sewa harian per cabang"></canvas>
+                        </div>
+                    <?php endif; ?>
+                </section>
+            </div>
+        </div>
+
+        <section class="ps-card" aria-labelledby="judulOkupansi">
+            <div class="ps-card-head">
+                <div>
+                    <h3 class="ps-card-judul" id="judulOkupansi">Okupansi Unit</h3>
+                    <p class="ps-card-ket">Kondisi saat ini: unit yang sedang dipakai dibanding unit yang beroperasi (tanpa maintenance dan rusak)</p>
+                </div>
+            </div>
+            <div class="row g-3">
+                <?php foreach ($dash['okupansi'] as $o): ?>
+                    <div class="col-6 col-xl-3">
+                        <div class="ps-tile">
+                            <div class="ps-tile-head">
+                                <h4><?= admin_escape($o['label']) ?></h4>
+                                <span class="ps-tile-pct"><?= $o['persen'] === null ? '–' : (int) $o['persen'] . '%' ?></span>
+                            </div>
+                            <?php if ($o['total'] > 0): ?>
+                                <div class="ps-bar" role="progressbar" aria-label="Okupansi <?= admin_escape($o['label']) ?>"
+                                    aria-valuenow="<?= (int) $o['persen'] ?>" aria-valuemin="0" aria-valuemax="100">
+                                    <span style="width: <?= (int) $o['persen'] ?>%"></span>
+                                </div>
+                                <p class="ps-tile-ket tnum"><?= (int) $o['terpakai'] ?> dari <?= (int) $o['total'] ?> unit sedang dipakai</p>
+                                <?php if (count($o['cabang']) > 1): ?>
+                                    <ul class="ps-rinci">
+                                        <?php foreach ($o['cabang'] as $cb): ?>
+                                            <li><span><?= admin_escape($cb['nama']) ?></span><span><?= (int) $cb['terpakai'] ?>/<?= (int) $cb['total'] ?></span></li>
+                                        <?php endforeach; ?>
+                                    </ul>
+                                <?php endif; ?>
+                            <?php else: ?>
+                                <p class="ps-tile-ket" style="margin-top: 12px;">Belum ada unit yang beroperasi.</p>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        </section>
+    <?php endif; ?>
+
+    <div class="row g-3">
+        <div class="col-sm-6 col-xl-4">
+            <?php if ($isOwner): ?>
+                <a href="monitor-penyewaan.php" class="ps-aksi">
+                    <span class="ps-ikon"><i class="bi bi-binoculars" aria-hidden="true"></i></span>
+                    <h3>Monitor Penyewaan</h3>
+                    <p>Pantau transaksi aktif di semua cabang. Hanya baca.</p>
+                </a>
+            <?php else: ?>
+                <a href="penyewaan.php<?= $cabangQ ?>" class="ps-aksi">
+                    <span class="ps-ikon"><i class="bi bi-receipt" aria-hidden="true"></i></span>
+                    <h3>Kelola Penyewaan</h3>
+                    <p>Pantau transaksi, pembayaran, dan status penyewaan.</p>
+                </a>
+            <?php endif; ?>
+        </div>
+        <?php if (in_array(($user['role'] ?? ''), ['owner', 'admin'], true)): ?>
+            <div class="col-sm-6 col-xl-4">
+                <?php if ($isOwner): ?>
+                    <a href="stok-unit.php" class="ps-aksi">
+                        <span class="ps-ikon"><i class="bi bi-hdd-stack" aria-hidden="true"></i></span>
+                        <h3>Stok &amp; Status Unit</h3>
+                        <p>Cek ketersediaan fisik unit konsol dan TV di seluruh cabang. Hanya baca.</p>
+                    </a>
+                <?php else: ?>
+                    <a href="unit-ps.php<?= $cabangQ ?>" class="ps-aksi">
+                        <span class="ps-ikon"><i class="bi bi-controller" aria-hidden="true"></i></span>
+                        <h3>Kelola Unit PS</h3>
+                        <p>Kelola unit, ketersediaan, dan paket sewa.</p>
+                    </a>
+                <?php endif; ?>
+            </div>
+            <div class="col-sm-6 col-xl-4">
+                <a href="pelanggan.php<?= $cabangQ ?>" class="ps-aksi">
+                    <span class="ps-ikon"><i class="bi bi-people" aria-hidden="true"></i></span>
+                    <h3>Pelanggan</h3>
+                    <p>Verifikasi akun dan pantau riwayat transaksi pelanggan.</p>
+                </a>
+            </div>
+            <div class="col-sm-6 col-xl-4">
+                <a href="pengguna.php<?= $cabangQ ?>" class="ps-aksi">
+                    <span class="ps-ikon"><i class="bi bi-person-badge" aria-hidden="true"></i></span>
+                    <h3>Pengguna Staf</h3>
+                    <p>Kelola akun Admin dan Operator sesuai hak akses cabang.</p>
+                </a>
+            </div>
+            <div class="col-sm-6 col-xl-4">
+                <a href="laporan.php<?= $cabangQ ?>" class="ps-aksi">
+                    <span class="ps-ikon"><i class="bi bi-graph-up" aria-hidden="true"></i></span>
+                    <h3>Laporan Keuangan</h3>
+                    <p>Lihat pendapatan sewa, pengeluaran, dan saldo bersih cabang.</p>
+                </a>
+            </div>
+        <?php endif; ?>
     </div>
-    <?php if (in_array(($user['role'] ?? ''), ['owner', 'admin'], true)): ?>
-    <div class="col-sm-6 col-xl-4">
-        <a href="unit-ps.php<?= $branchId ? admin_branch_query($branchId) : '' ?>" class="card card-body h-100 text-decoration-none shadow-sm">
-            <span class="fs-2 text-primary"><i class="bi bi-controller"></i></span>
-            <h2 class="h5 text-dark mt-3">Kelola Unit PS</h2>
-            <span class="text-muted">Kelola unit, ketersediaan, dan paket sewa.</span>
-        </a>
-    </div>
-    <?php endif; ?>
-    <?php if (in_array(($user['role'] ?? ''), ['admin', 'owner'], true)): ?>
-        <div class="col-sm-6 col-xl-4">
-            <a href="pelanggan.php<?= $branchId ? admin_branch_query($branchId) : '' ?>" class="card card-body h-100 text-decoration-none shadow-sm">
-                <span class="fs-2 text-primary"><i class="bi bi-people"></i></span>
-                <h2 class="h5 text-dark mt-3">Pelanggan</h2>
-                <span class="text-muted">Verifikasi akun dan pantau riwayat transaksi pelanggan.</span>
-            </a>
-        </div>
-        <div class="col-sm-6 col-xl-4">
-            <a href="pengguna.php<?= $branchId ? admin_branch_query($branchId) : '' ?>" class="card card-body h-100 text-decoration-none shadow-sm">
-                <span class="fs-2 text-primary"><i class="bi bi-person-badge"></i></span>
-                <h2 class="h5 text-dark mt-3">Pengguna Staf</h2>
-                <span class="text-muted">Kelola akun Admin dan Operator sesuai hak akses cabang.</span>
-            </a>
-        </div>
-    <?php endif; ?>
-    <?php if (in_array(($user['role'] ?? ''), ['owner', 'admin'], true)): ?>
-        <div class="col-sm-6 col-xl-4">
-            <a href="laporan.php<?= $branchId ? admin_branch_query($branchId) : '' ?>" class="card card-body h-100 text-decoration-none shadow-sm">
-                <span class="fs-2 text-primary"><i class="bi bi-graph-up"></i></span>
-                <h2 class="h5 text-dark mt-3">Laporan Keuangan</h2>
-                <span class="text-muted">Lihat pendapatan sewa, pengeluaran, dan saldo bersih cabang.</span>
-            </a>
-        </div>
-    <?php endif; ?>
 </div>
+
+<?php if ($isOwner && $dash && !$dashError): ?>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script>
+        (function() {
+            'use strict';
+            var data = <?= json_encode($grafik, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+            if (!window.Chart) {
+                var gagal = document.getElementById('grafikGagal');
+                if (gagal) gagal.classList.remove('d-none');
+                return;
+            }
+
+            // Biru dan netral saja: hijau, kuning, dan merah dicadangkan untuk status operasional.
+            var warna = ['#0B5ED7', '#1A3273', '#465B9E', '#6F7280', '#7C9AE6', '#122C6D'];
+            var garis = [[], [6, 4], [2, 3], [10, 4, 2, 4], [], [6, 4]];
+            var rp = function(v) {
+                return 'Rp ' + Math.round(v).toLocaleString('id-ID');
+            };
+            var singkat = function(v) {
+                if (v >= 1000000) return (v / 1000000).toLocaleString('id-ID', {
+                    maximumFractionDigits: 1
+                }) + ' jt';
+                if (v >= 1000) return Math.round(v / 1000).toLocaleString('id-ID') + ' rb';
+                return String(v);
+            };
+
+            var akar = document.querySelector('.dash');
+            Chart.defaults.font.family = getComputedStyle(akar || document.body).fontFamily;
+            Chart.defaults.font.size = 12;
+            Chart.defaults.color = '#424654';
+            Chart.defaults.borderColor = 'rgba(194, 198, 214, .45)';
+            if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                Chart.defaults.animation = false;
+            }
+
+            var elOmzet = document.getElementById('grafikOmzet');
+            if (elOmzet) {
+                new Chart(elOmzet, {
+                    type: 'bar',
+                    data: {
+                        labels: data.omzet.labels,
+                        datasets: [{
+                            label: 'Sewa',
+                            data: data.omzet.sewa,
+                            backgroundColor: '#0B5ED7'
+                        }, {
+                            label: 'Denda',
+                            data: data.omzet.denda,
+                            backgroundColor: '#1A3273'
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: {
+                            x: {
+                                stacked: true,
+                                grid: {
+                                    display: false
+                                }
+                            },
+                            y: {
+                                stacked: true,
+                                beginAtZero: true,
+                                ticks: {
+                                    callback: singkat
+                                }
+                            }
+                        },
+                        plugins: {
+                            legend: {
+                                position: 'bottom',
+                                labels: {
+                                    usePointStyle: true,
+                                    boxWidth: 8
+                                }
+                            },
+                            tooltip: {
+                                callbacks: {
+                                    label: function(c) {
+                                        return c.dataset.label + ': ' + rp(c.parsed.y);
+                                    },
+                                    footer: function(items) {
+                                        return 'Total: ' + rp(items.reduce(function(a, i) {
+                                            return a + i.parsed.y;
+                                        }, 0));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
+            var elTren = document.getElementById('grafikTren');
+            if (elTren) {
+                var banyakTitik = data.tren.labels.length > 31;
+                new Chart(elTren, {
+                    type: 'line',
+                    data: {
+                        labels: data.tren.labels,
+                        datasets: data.tren.series.map(function(s, i) {
+                            return {
+                                label: s.nama,
+                                data: s.data,
+                                borderColor: warna[i % warna.length],
+                                backgroundColor: warna[i % warna.length],
+                                borderDash: garis[i % garis.length],
+                                borderWidth: 2,
+                                tension: .3,
+                                pointRadius: banyakTitik ? 0 : 3,
+                                pointHoverRadius: 5
+                            };
+                        })
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        interaction: {
+                            mode: 'index',
+                            intersect: false
+                        },
+                        scales: {
+                            x: {
+                                grid: {
+                                    display: false
+                                },
+                                ticks: {
+                                    maxRotation: 0,
+                                    autoSkip: true,
+                                    maxTicksLimit: 10
+                                }
+                            },
+                            y: {
+                                beginAtZero: true,
+                                ticks: {
+                                    precision: 0
+                                }
+                            }
+                        },
+                        plugins: {
+                            legend: {
+                                position: 'bottom',
+                                labels: {
+                                    usePointStyle: true,
+                                    boxWidth: 8
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+        })();
+    </script>
+<?php endif; ?>
 <?php admin_page_footer(); ?>

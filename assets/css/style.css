@@ -1267,3 +1267,642 @@ body.page-pesanan {
         padding-right: .75rem;
     }
 }
+
+/* ==========================================================================
+   Dashboard admin. Token diambil dari design system "PS Rental Admin".
+   Semua aturan di bawah dibatasi pada .dash / .ps-* agar tidak memengaruhi halaman lain.
+   ========================================================================== */
+
+/* Kanvas halaman: surface cool-slate sesuai desain (body memakai bg-light Bootstrap) */
+body.page-dashboard.bg-light {
+    background-color: #F4F7FB !important;
+}
+
+.dash {
+    --ps-navy: #1A3273;
+    --ps-navy-hover: #2D4384;
+    --ps-primary: #0047A9;
+    --ps-primary-c: #0B5ED7;
+    --ps-surface: #FFFFFF;
+    --ps-surface-low: #F2F3FD;
+    --ps-surface-high: #E7E7F2;
+    --ps-ink: #191B23;
+    --ps-ink-2: #424654;
+    --ps-line: #C2C6D6;
+
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    font-family: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--ps-ink);
+}
+
+.dash p {
+    margin: 0;
+}
+
+.dash h2,
+.dash h3,
+.dash h4 {
+    margin: 0;
+    font-family: 'Mulish', 'Instrument Sans', system-ui, sans-serif;
+    font-weight: 700;
+    color: inherit;
+}
+
+.dash .tnum {
+    font-variant-numeric: tabular-nums;
+}
+
+.dash .alert {
+    margin: 0;
+    border-radius: 12px;
+}
+
+/* ---------- Hero (kartu sambutan navy) ---------- */
+.ps-hero {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 20px 24px;
+    border-radius: 16px;
+    background: var(--ps-navy);
+    color: #fff;
+}
+
+.ps-hero h2 {
+    font-size: 24px;
+    line-height: 32px;
+    letter-spacing: -.25px;
+}
+
+.ps-hero-ket {
+    margin-top: 4px;
+    font-size: 13px;
+    line-height: 18px;
+    color: rgba(255, 255, 255, .85);
+}
+
+.ps-hero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.ps-pil {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 10px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, .14);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .2px;
+}
+
+.ps-chip-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.ps-chip {
+    padding: 6px 14px;
+    border: 1px solid rgba(255, 255, 255, .45);
+    border-radius: 9999px;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background-color .1s ease-out, color .1s ease-out;
+}
+
+.ps-chip:hover {
+    background: var(--ps-navy-hover);
+    color: #fff;
+}
+
+.ps-chip[aria-current="true"] {
+    background: #fff;
+    border-color: #fff;
+    color: var(--ps-navy);
+}
+
+.ps-chip:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+}
+
+/* ---------- KPI (permukaan berwarna lembut) ---------- */
+.ps-kpi {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    height: 100%;
+    padding: 16px;
+    border-radius: 16px;
+    background: var(--kpi-bg);
+    color: var(--kpi-fg);
+}
+
+.ps-kpi-hijau {
+    --kpi-bg: #E8F8EE;
+    --kpi-fg: #14532D;
+}
+
+.ps-kpi-amber {
+    --kpi-bg: #FEF7D6;
+    --kpi-fg: #78350F;
+}
+
+.ps-kpi-biru {
+    --kpi-bg: #EBF2FF;
+    --kpi-fg: #0047A9;
+}
+
+.ps-kpi-koral {
+    --kpi-bg: #FFDAD6;
+    --kpi-fg: #93000A;
+}
+
+.ps-kpi-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.ps-kpi-ikon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, .65);
+    font-size: 1rem;
+}
+
+.ps-kpi-nilai {
+    font-family: 'Mulish', 'Instrument Sans', system-ui, sans-serif;
+    font-weight: 700;
+    font-size: clamp(1.1rem, 4vw, 1.5rem);
+    line-height: 1.2;
+    letter-spacing: -.25px;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.ps-kpi-ket {
+    font-size: 12px;
+    line-height: 18px;
+}
+
+/* ---------- Kartu umum ---------- */
+.ps-card {
+    height: 100%;
+    padding: 20px;
+    background: var(--ps-surface);
+    border: 1px solid var(--ps-line);
+    border-radius: 16px;
+    box-shadow: 0 1px 3px rgba(25, 27, 35, .06);
+}
+
+.ps-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.ps-card-judul {
+    font-size: 18px;
+    line-height: 24px;
+}
+
+.ps-card-ket {
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--ps-ink-2);
+}
+
+.ps-card-angka {
+    font-family: 'Mulish', 'Instrument Sans', system-ui, sans-serif;
+    font-size: 18px;
+    font-weight: 700;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.ps-kosong {
+    padding: 48px 16px;
+    text-align: center;
+    color: var(--ps-ink-2);
+}
+
+.ps-grafik {
+    position: relative;
+}
+
+/* ---------- Tabel ringkas dalam kartu ---------- */
+.ps-tabel-bungkus {
+    margin-top: 16px;
+    overflow-x: auto;
+}
+
+.ps-tabel {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.ps-tabel th,
+.ps-tabel td {
+    padding: 8px;
+    border-top: 1px solid var(--ps-surface-high);
+    text-align: left;
+    white-space: nowrap;
+}
+
+.ps-tabel thead th {
+    border-top: 0;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .2px;
+    color: var(--ps-ink-2);
+}
+
+.ps-tabel th:first-child,
+.ps-tabel td:first-child {
+    padding-left: 0;
+}
+
+.ps-tabel th:last-child,
+.ps-tabel td:last-child {
+    padding-right: 0;
+}
+
+.ps-tabel tbody th {
+    font-weight: 600;
+    white-space: normal;
+}
+
+.ps-tabel .kanan {
+    text-align: right;
+}
+
+/* ---------- Okupansi ---------- */
+.ps-tile {
+    height: 100%;
+    padding: 16px;
+    border-radius: 12px;
+    background: var(--ps-surface-low);
+}
+
+.ps-tile-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.ps-tile-head h4 {
+    font-size: 15px;
+    line-height: 22px;
+}
+
+.ps-tile-pct {
+    font-family: 'Mulish', 'Instrument Sans', system-ui, sans-serif;
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.ps-bar {
+    height: 8px;
+    margin: 12px 0 8px;
+    border-radius: 9999px;
+    background: var(--ps-surface-high);
+    overflow: hidden;
+}
+
+.ps-bar>span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--ps-primary-c);
+}
+
+.ps-tile-ket {
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--ps-ink-2);
+}
+
+.ps-rinci {
+    margin: 12px 0 0;
+    padding: 8px 0 0;
+    list-style: none;
+    border-top: 1px solid var(--ps-line);
+    font-size: 12px;
+    line-height: 18px;
+}
+
+.ps-rinci li {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.ps-rinci li span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ps-rinci li span:last-child {
+    flex-shrink: 0;
+    color: var(--ps-ink-2);
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Pintasan (card interaktif) ---------- */
+.ps-aksi {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    height: 100%;
+    padding: 20px;
+    background: var(--ps-surface);
+    border: 1px solid var(--ps-line);
+    border-radius: 16px;
+    color: inherit;
+    text-decoration: none;
+    transition: border-color .1s ease-out, box-shadow .1s ease-out;
+}
+
+.ps-aksi:hover {
+    border-color: var(--ps-primary-c);
+    box-shadow: 0 2px 8px rgba(11, 94, 215, .12);
+    color: inherit;
+}
+
+.ps-aksi:focus-visible {
+    outline: 2px solid var(--ps-primary-c);
+    outline-offset: 2px;
+}
+
+.ps-ikon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: #EBF2FF;
+    color: var(--ps-primary);
+    font-size: 1.25rem;
+}
+
+.ps-aksi h3 {
+    font-size: 18px;
+    line-height: 24px;
+}
+
+.ps-aksi p {
+    color: var(--ps-ink-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .ps-chip,
+    .ps-aksi {
+        transition: none;
+    }
+}
+
+/* ---------- Monitor penyewaan (owner) ---------- */
+.dash .form-select,
+.dash .form-control {
+    border-color: var(--ps-line);
+    border-radius: 8px;
+    font-size: 14px;
+}
+
+.dash .btn-primary {
+    background-color: var(--ps-primary-c);
+    border-color: var(--ps-primary-c);
+    border-radius: 8px;
+    font-weight: 600;
+}
+
+.dash .btn-primary:hover {
+    background-color: var(--ps-primary);
+    border-color: var(--ps-primary);
+}
+
+.ps-filter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.ps-filter .form-select {
+    flex: 0 1 220px;
+}
+
+.ps-filter .form-control {
+    flex: 1 1 220px;
+}
+
+.ps-chip-baris {
+    margin-top: 16px;
+}
+
+.ps-chip.ps-chip-terang {
+    border-color: var(--ps-line);
+    background: var(--ps-surface);
+    color: var(--ps-ink-2);
+}
+
+.ps-chip.ps-chip-terang:hover {
+    background: var(--ps-surface-low);
+    color: var(--ps-ink);
+}
+
+.ps-chip.ps-chip-terang[aria-current="true"] {
+    background: var(--ps-primary-c);
+    border-color: var(--ps-primary-c);
+    color: #fff;
+}
+
+.ps-chip.ps-chip-terang:focus-visible {
+    outline: 2px solid var(--ps-primary-c);
+    outline-offset: 2px;
+}
+
+.ps-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 10px;
+    border-radius: 9999px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    letter-spacing: .2px;
+    white-space: nowrap;
+}
+
+.ps-badge-hijau {
+    background: #E8F8EE;
+    color: #14532D;
+}
+
+.ps-badge-amber {
+    background: #FEF7D6;
+    color: #78350F;
+}
+
+.ps-badge-biru {
+    background: #EBF2FF;
+    color: #0047A9;
+}
+
+.ps-badge-koral {
+    background: #FFDAD6;
+    color: #93000A;
+}
+
+.ps-badge-abu {
+    background: #EDEDF8;
+    color: #424654;
+}
+
+.ps-badge-tumpuk {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+}
+
+.ps-mono {
+    display: block;
+    font-family: 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+}
+
+.ps-sub {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 18px;
+    color: var(--ps-ink-2);
+}
+
+.ps-tautan {
+    color: var(--ps-primary);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.ps-tautan:hover {
+    text-decoration: underline;
+}
+
+.ps-tautan[aria-current="true"] {
+    color: var(--ps-ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.ps-tabel-lega th,
+.ps-tabel-lega td {
+    white-space: normal;
+    vertical-align: top;
+}
+
+.ps-tabel-lega tfoot th,
+.ps-tabel-lega tfoot td {
+    border-top: 2px solid var(--ps-surface-high);
+}
+
+.ps-timer {
+    font-family: 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.ps-timer.telat {
+    color: #BA1A1A;
+}
+
+.ps-daftar-mobile {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.ps-item {
+    padding: 16px;
+    background: var(--ps-surface);
+    border: 1px solid var(--ps-line);
+    border-radius: 12px;
+}
+
+.ps-item-atas {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.ps-baris {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 8px;
+    font-size: 13px;
+    line-height: 18px;
+}
+
+.ps-baris > span:first-child {
+    flex-shrink: 0;
+    color: var(--ps-ink-2);
+}
+
+.ps-baris > span:last-child {
+    min-width: 0;
+    text-align: right;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.ps-item-bawah {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--ps-surface-high);
+}

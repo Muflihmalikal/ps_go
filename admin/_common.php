@@ -111,6 +111,147 @@ function admin_unit_has_open_rental(PDO $pdo, $unitId, $exceptRentalId)
     return (bool)$statement->fetchColumn();
 }
 
+/**
+ * Susunan menu sidebar panel staf, satu daftar per role.
+ *
+ * $m(teks, ikon, file, aktif, cabang)
+ *   teks   : nama menu
+ *   ikon   : kelas Bootstrap Icons
+ *   file   : halaman tujuan (satu folder dengan _common.php). Kalau file-nya belum ada,
+ *            menu tampil redup dan tidak bisa diklik, lalu otomatis jadi tautan
+ *            begitu file-nya dibuat.
+ *   aktif  : nilai $active (argumen admin_page_header) yang menandai menu ini sedang dibuka;
+ *            boleh satu nilai atau array
+ *   cabang : true (bawaan) bila tautannya membawa ?branch_id=
+ * $g(label, ...menu) : satu grup; label null = grup tanpa judul
+ *
+ * Beberapa role boleh menunjuk file yang sama dengan nama menu berbeda. Pembatasan
+ * isi per role tetap harus dicek di dalam halamannya (require_role / filter query).
+ */
+function admin_menu($role)
+{
+    $m = fn($teks, $ikon, $file, $aktif, $cabang = true) => [
+        'teks' => $teks, 'ikon' => $ikon, 'file' => $file, 'aktif' => (array) $aktif, 'cabang' => $cabang,
+    ];
+    $g = fn($label, ...$items) => ['label' => $label, 'items' => $items];
+
+    $menu = [
+        'owner' => [
+            $g(null, $m('Dashboard', 'bi-speedometer2', 'index.php', 'dashboard')),
+            $g(
+                'Operasional',
+                $m('Monitor Penyewaan', 'bi-binoculars', 'monitor-penyewaan.php', 'monitor', false),
+                $m('Stok & Status Unit', 'bi-hdd-stack', 'stok-unit.php', 'stock', false)
+            ),
+            $g(
+                'Manajemen Cabang',
+                $m('Cabang & Rekening', 'bi-geo-alt', 'cabang.php', 'branches', false),
+                $m('Katalog Paket & Tarif', 'bi-tags', 'paket.php', 'packages')
+            ),
+            $g(
+                'Keuangan',
+                $m('Laporan Keuangan', 'bi-graph-up', 'laporan.php', 'reports'),
+                $m('Daftar Tunggakan', 'bi-exclamation-circle', 'tunggakan.php', 'arrears')
+            ),
+            $g(
+                'Kontrol & Akses',
+                $m('Staf & Pelanggan', 'bi-people', 'pengguna.php', ['users', 'customers']),
+                $m('Audit Log Aktivitas', 'bi-journal-text', 'audit-log.php', 'audit'),
+                $m('Log Serah Terima', 'bi-arrow-left-right', 'serah-terima.php', 'handover')
+            ),
+        ],
+        'admin' => [
+            $g(null, $m('Dashboard Cabang', 'bi-speedometer2', 'index.php', 'dashboard')),
+            $g(
+                'Transaksi',
+                $m('Penyewaan & Transaksi', 'bi-card-list', 'penyewaan.php', 'rentals'),
+                $m('Tunggakan Denda', 'bi-exclamation-circle', 'tunggakan.php', 'arrears')
+            ),
+            $g(
+                'Aset Cabang',
+                $m('Inventaris Unit PS', 'bi-box-seam', 'unit-ps.php', 'units'),
+                $m('Status Paket Cabang', 'bi-toggles', 'paket.php', 'packages')
+            ),
+            $g(
+                'Laporan & Staf',
+                $m('Laporan Cabang', 'bi-graph-up', 'laporan.php', 'reports'),
+                $m('Riwayat Serah Terima', 'bi-arrow-left-right', 'serah-terima.php', 'handover'),
+                $m('Operator & Pelanggan', 'bi-people', 'pengguna.php', ['users', 'customers'])
+            ),
+        ],
+        'operator' => [
+            $g(null, $m('Tugas Hari Ini', 'bi-list-check', 'index.php', 'dashboard')),
+            $g(
+                'Layanan Sewa',
+                $m('Penyewaan & Kasir', 'bi-cash-coin', 'penyewaan.php', 'rentals'),
+                $m('Denda Belum Lunas', 'bi-exclamation-circle', 'tunggakan.php', 'arrears')
+            ),
+            $g(
+                'Informasi',
+                $m('Ketersediaan Unit', 'bi-controller', 'ketersediaan.php', 'availability'),
+                $m('Riwayat Selesai', 'bi-check2-circle', 'riwayat-selesai.php', 'history')
+            ),
+        ],
+    ];
+
+    return $menu[$role] ?? [];
+}
+
+function admin_sidebar_menu($role, $active, $branchQuery)
+{
+    foreach (admin_menu($role) as $grup) {
+        $items = $grup['items'];
+        if (!$items) {
+            continue;
+        }
+?>
+                <li>
+                    <?php if ($grup['label'] !== null): ?>
+                        <span class="sidebar-label"><?= admin_escape($grup['label']) ?></span>
+                    <?php endif; ?>
+                    <ul class="nav nav-pills flex-column gap-1">
+                        <?php foreach ($items as $m):
+                            $sedangAktif = in_array($active, $m['aktif'], true);
+                            $adaHalaman  = is_file(__DIR__ . '/' . $m['file']);
+                        ?>
+                            <li>
+                                <?php if ($adaHalaman): ?>
+                                    <a href="<?= admin_escape($m['file'] . (!empty($m['cabang']) ? $branchQuery : '')) ?>"
+                                        class="nav-link text-white d-flex align-items-center <?= $sedangAktif ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"
+                                        <?= $sedangAktif ? 'aria-current="page"' : '' ?>>
+                                        <i class="bi <?= admin_escape($m['ikon']) ?> me-3" aria-hidden="true"></i> <?= admin_escape($m['teks']) ?>
+                                    </a>
+                                <?php else: ?>
+                                    <span class="nav-link nav-link-belum text-white d-flex align-items-center" aria-disabled="true" title="Halaman belum dibuat">
+                                        <i class="bi <?= admin_escape($m['ikon']) ?> me-3" aria-hidden="true"></i> <?= admin_escape($m['teks']) ?>
+                                        <span class="visually-hidden">(belum tersedia)</span>
+                                    </span>
+                                <?php endif; ?>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                </li>
+        <?php
+    }
+}
+
+/**
+ * Tab "Staf | Pelanggan". Panggil tepat setelah admin_page_header() di
+ * pengguna.php (admin_tabs_akses('users', $branchId)) dan pelanggan.php
+ * (admin_tabs_akses('customers', $branchId)), karena sidebar hanya punya satu menu untuk keduanya.
+ */
+function admin_tabs_akses($active, $branchId)
+{
+    $q = $branchId ? admin_branch_query($branchId) : '';
+    $labelStaf = (current_user()['role'] ?? '') === 'owner' ? 'Staf' : 'Operator';
+        ?>
+        <ul class="nav nav-tabs mb-3">
+            <li class="nav-item"><a class="nav-link <?= $active === 'users' ? 'active' : '' ?>" href="pengguna.php<?= $q ?>"><i class="bi bi-person-badge me-1"></i> <?= $labelStaf ?></a></li>
+            <li class="nav-item"><a class="nav-link <?= $active === 'customers' ? 'active' : '' ?>" href="pelanggan.php<?= $q ?>"><i class="bi bi-people me-1"></i> Pelanggan</a></li>
+        </ul>
+    <?php
+}
+
 function admin_page_header($title, $active, $branch, $branches, $branchId)
 {
     $user = current_user();
@@ -149,26 +290,7 @@ function admin_page_header($title, $active, $branch, $branches, $branchId)
                 </div>
             </a>
             <ul class="nav nav-pills flex-column mb-auto gap-2">
-                <li><a href="index.php<?= $branchQuery ?>" class="nav-link text-white <?= $active === 'dashboard' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-speedometer2 me-3"></i> Beranda</a></li>
-                <li><a href="penyewaan.php<?= $branchQuery ?>" class="nav-link text-white <?= $active === 'rentals' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-card-list me-3"></i> Penyewaan</a></li>
-                <?php if (in_array(($user['role'] ?? ''), ['owner', 'admin'], true)): ?>
-                    <li><a href="unit-ps.php<?= $branchQuery ?>" class="nav-link text-white <?= $active === 'units' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-box-seam me-3"></i> Unit PS</a></li>
-                <?php endif; ?>
-                <?php if (in_array(($user['role'] ?? ''), ['owner', 'admin'], true)): ?>
-                    <li><a href="pelanggan.php<?= $branchQuery ?>" class="nav-link text-white <?= $active === 'customers' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-people me-3"></i> Pelanggan</a></li>
-                    <li class="mt-2">
-                        <span class="d-block px-3 py-2 small text-uppercase fw-semibold opacity-75">Manajemen Cabang</span>
-                        <ul class="nav nav-pills flex-column gap-1">
-                            <?php if (($user['role'] ?? '') === 'owner'): ?>
-                                <li><a href="cabang.php" class="nav-link text-white ps-4 <?= $active === 'branches' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-geo-alt me-3"></i> Cabang</a></li>
-                            <?php endif; ?>
-                            <li><a href="pengguna.php<?= $branchQuery ?>" class="nav-link text-white ps-4 <?= $active === 'users' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-person-badge me-3"></i> Pengguna</a></li>
-                        </ul>
-                    </li>
-                <?php endif; ?>
-                <?php if (in_array(($user['role'] ?? ''), ['owner', 'admin'], true)): ?>
-                    <li><a href="laporan.php<?= $branchQuery ?>" class="nav-link text-white <?= $active === 'reports' ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"><i class="bi bi-graph-up me-3"></i> Laporan Keuangan</a></li>
-                <?php endif; ?>
+                <?php admin_sidebar_menu($user['role'] ?? '', $active, $branchQuery); ?>
                 <li class="mt-4"><a href="../logout.php" class="nav-link text-danger bg-white bg-opacity-10 border border-danger"><i class="bi bi-box-arrow-left me-3"></i> Keluar</a></li>
             </ul>
         </aside>
