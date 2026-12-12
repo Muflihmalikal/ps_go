@@ -880,76 +880,159 @@ $scanShortcut = (string) ($_GET['open_scanner'] ?? '') === '1';
 admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $branches, $branchId);
 ?>
 
+<style>
+    .ps-peny-kpi {
+        text-align: left;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        border-left-width: 4px !important;
+        border-left-style: solid !important;
+    }
+    .ps-peny-kpi-amber {
+        border-left-color: #d97706 !important;
+        background: linear-gradient(180deg, rgba(245, 158, 11, 0.08) 0%, #ffffff 48%);
+    }
+    .ps-peny-kpi-biru {
+        border-left-color: #0d6efd !important;
+        background: linear-gradient(180deg, rgba(13, 110, 253, 0.08) 0%, #ffffff 48%);
+    }
+    .ps-peny-kpi-koral {
+        border-left-color: #dc2626 !important;
+        background: linear-gradient(180deg, rgba(220, 38, 38, 0.08) 0%, #ffffff 48%);
+    }
+    .ps-peny-kpi-hijau {
+        border-left-color: #16a34a !important;
+        background: linear-gradient(180deg, rgba(22, 163, 74, 0.08) 0%, #ffffff 48%);
+    }
+    .ps-peny-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 0.78rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        color: #4b5563;
+    }
+    .ps-peny-ikon {
+        width: 30px;
+        height: 30px;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        font-size: 0.95rem;
+    }
+    .ps-peny-kpi-amber .ps-peny-ikon {
+        background: rgba(245, 158, 11, 0.16);
+        color: #b45309;
+    }
+    .ps-peny-kpi-biru .ps-peny-ikon {
+        background: rgba(13, 110, 253, 0.14);
+        color: #0d6efd;
+    }
+    .ps-peny-kpi-koral .ps-peny-ikon {
+        background: rgba(220, 38, 38, 0.14);
+        color: #b91c1c;
+    }
+    .ps-peny-kpi-hijau .ps-peny-ikon {
+        background: rgba(22, 163, 74, 0.14);
+        color: #15803d;
+    }
+    .ps-peny-nilai {
+        font-size: 1.4rem;
+        font-weight: 800;
+        line-height: 1.2;
+        color: #111827;
+        text-align: left;
+    }
+    .ps-peny-ket {
+        font-size: 0.8rem;
+        color: #6b7280;
+        text-align: left;
+    }
+</style>
+
 <?php if ($branchError): ?>
     <div class="alert alert-warning rounded-4"><?= admin_escape($branchError) ?></div>
 <?php else: ?>
 
     <div class="row g-3 g-md-4 mb-4">
         <div class="col-6 col-lg-3">
-            <a href="?branch_id=<?= $branchId ?>&status=menunggu" class="text-decoration-none">
-                <div class="card card-yellow stat border-0 rounded-4 p-3 shadow-sm h-100">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <div>
-                            <small class="text-muted fw-bold">MENUNGGU VERIFIKASI</small>
-                            <h3 class="fw-bold mt-2 mb-0 text-warning"><?= (int)$stats['menunggu'] ?></h3>
+            <a href="?branch_id=<?= $branchId ?>&status=menunggu" class="text-decoration-none d-block h-100">
+                <div class="card stat border-0 rounded-4 shadow-sm h-100 ps-peny-kpi ps-peny-kpi-amber">
+                    <div class="card-body p-3 p-md-4 d-flex flex-column justify-content-between text-start">
+                        <div class="ps-peny-head">
+                            <span>Menunggu Verifikasi</span>
+                            <span class="ps-peny-ikon"><i class="bi bi-hourglass-split" aria-hidden="true"></i></span>
                         </div>
-                        <div class="bg-white p-2 rounded-3 text-warning d-none d-sm-block"><i class="bi bi-hourglass-split fs-3"></i></div>
+                        <div class="ps-peny-nilai text-warning tnum my-2"><?= (int)$stats['menunggu'] ?></div>
+                        <div class="ps-peny-ket">Pesanan perlu diperiksa</div>
                     </div>
                 </div>
             </a>
         </div>
         <div class="col-6 col-lg-3">
-            <a href="?branch_id=<?= $branchId ?>&status=aktif" class="text-decoration-none">
-                <div class="card card-blue stat border-0 rounded-4 p-3 shadow-sm h-100">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <div>
-                            <small class="text-muted fw-bold">UNIT KELUAR</small>
-                            <h3 class="fw-bold mt-2 mb-0 text-primary"><?= (int)$stats['aktif'] ?></h3>
+            <a href="?branch_id=<?= $branchId ?>&status=aktif" class="text-decoration-none d-block h-100">
+                <div class="card stat border-0 rounded-4 shadow-sm h-100 ps-peny-kpi ps-peny-kpi-biru">
+                    <div class="card-body p-3 p-md-4 d-flex flex-column justify-content-between text-start">
+                        <div class="ps-peny-head">
+                            <span>Unit Keluar</span>
+                            <span class="ps-peny-ikon"><i class="bi bi-controller" aria-hidden="true"></i></span>
                         </div>
-                        <div class="bg-white p-2 rounded-3 text-primary d-none d-sm-block"><i class="bi bi-controller fs-3"></i></div>
+                        <div class="ps-peny-nilai text-primary tnum my-2"><?= (int)$stats['aktif'] ?></div>
+                        <div class="ps-peny-ket">Sedang diantar atau aktif</div>
                     </div>
                 </div>
             </a>
         </div>
         <div class="col-6 col-lg-3">
-            <a href="?branch_id=<?= $branchId ?>&status=lewat" class="text-decoration-none">
-                <div class="card card-pink stat border-0 rounded-4 p-3 shadow-sm h-100">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <div>
-                            <small class="text-muted fw-bold">WAKTU HABIS / TERLAMBAT</small>
-                            <h3 class="fw-bold mt-2 mb-0 text-danger"><?= (int)$stats['telat'] ?></h3>
+            <a href="?branch_id=<?= $branchId ?>&status=lewat" class="text-decoration-none d-block h-100">
+                <div class="card stat border-0 rounded-4 shadow-sm h-100 ps-peny-kpi ps-peny-kpi-koral">
+                    <div class="card-body p-3 p-md-4 d-flex flex-column justify-content-between text-start">
+                        <div class="ps-peny-head">
+                            <span>Waktu Habis / Terlambat</span>
+                            <span class="ps-peny-ikon"><i class="bi bi-alarm" aria-hidden="true"></i></span>
                         </div>
-                        <div class="bg-white p-2 rounded-3 text-danger d-none d-sm-block"><i class="bi bi-alarm fs-3"></i></div>
+                        <div class="ps-peny-nilai text-danger tnum my-2"><?= (int)$stats['telat'] ?></div>
+                        <div class="ps-peny-ket">Lewat jadwal kembali</div>
                     </div>
                 </div>
             </a>
         </div>
         <?php if ($canViewRevenue): ?>
             <div class="col-6 col-lg-3">
-                <div class="card card-green border-0 rounded-4 p-3 shadow-sm h-100">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <div>
-                            <small class="text-muted fw-bold">TOTAL PEMBAYARAN SEWA</small>
-                            <h3 class="fw-bold mt-2 mb-0 text-success"><?= admin_money($stats['pendapatan']) ?></h3>
+                <div class="card border-0 rounded-4 shadow-sm h-100 ps-peny-kpi ps-peny-kpi-hijau">
+                    <div class="card-body p-3 p-md-4 d-flex flex-column justify-content-between text-start">
+                        <div class="ps-peny-head">
+                            <span>Total Pembayaran Sewa</span>
+                            <span class="ps-peny-ikon"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i></span>
+                        </div>
+                        <div class="ps-peny-nilai text-success tnum my-2"><?= admin_money($stats['pendapatan']) ?></div>
+                        <div class="ps-peny-ket tnum">
                             <?php if ((float)$stats['tunda'] > 0): ?>
-                                <small class="text-muted d-block mt-1 fz-70">Tertunda: <?= admin_money($stats['tunda']) ?></small>
+                                Tertunda: <?= admin_money($stats['tunda']) ?>
+                            <?php else: ?>
+                                Pembayaran terkonfirmasi lunas
                             <?php endif; ?>
                         </div>
-                        <div class="bg-white p-2 rounded-3 text-success d-none d-sm-block"><i class="bi bi-graph-up-arrow fs-3"></i></div>
                     </div>
                 </div>
             </div>
         <?php else: ?>
             <div class="col-6 col-lg-3">
-                <a href="?branch_id=<?= $branchId ?>&status=selesai" class="text-decoration-none">
-                    <div class="card card-green stat border-0 rounded-4 p-3 shadow-sm h-100">
-                        <div class="d-flex justify-content-between align-items-center">
-                            <div>
-                                <small class="text-muted fw-bold">RIWAYAT SELESAI</small>
-                                <h3 class="fw-bold mt-2 mb-0 text-success"><i class="bi bi-check2-all"></i></h3>
-                                <small class="text-muted d-block mt-1 fz-70">Lihat pesanan selesai</small>
+                <a href="?branch_id=<?= $branchId ?>&status=selesai" class="text-decoration-none d-block h-100">
+                    <div class="card stat border-0 rounded-4 shadow-sm h-100 ps-peny-kpi ps-peny-kpi-hijau">
+                        <div class="card-body p-3 p-md-4 d-flex flex-column justify-content-between text-start">
+                            <div class="ps-peny-head">
+                                <span>Riwayat Selesai</span>
+                                <span class="ps-peny-ikon"><i class="bi bi-clipboard-check" aria-hidden="true"></i></span>
                             </div>
-                            <div class="bg-white p-2 rounded-3 text-success d-none d-sm-block"><i class="bi bi-clipboard-check fs-3"></i></div>
+                            <div class="ps-peny-nilai text-success my-2"><i class="bi bi-check2-all" aria-hidden="true"></i></div>
+                            <div class="ps-peny-ket">Lihat pesanan selesai</div>
                         </div>
                     </div>
                 </a>
@@ -1153,7 +1236,6 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
         }
         ?>
 
-        <!-- TAMPILAN MOBILE: KARTU VERTIKAL (TANPA SCROLL KE SAMPING) -->
         <div class="d-md-none d-flex flex-column gap-3" id="listPenyewaanMobile">
             <?php if (!$preparedRentals): ?>
                 <div class="text-center text-muted py-4 border rounded-4 bg-light">
@@ -1269,7 +1351,6 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
             <?php endif; ?>
         </div>
 
-        <!-- TAMPILAN DESKTOP / TABLET: TABEL -->
         <div class="table-responsive d-none d-md-block">
             <table class="table table-hover align-middle mb-0" id="tabelPenyewaan">
                 <thead class="table-light text-muted">

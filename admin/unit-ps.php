@@ -469,6 +469,30 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
 ?>
 
 <style>
+    .stat-selaras {
+        text-align: left;
+        border-left-width: 4px !important;
+        border-left-style: solid !important;
+    }
+    .stat-selaras.st-kuning {
+        border-left-color: #d97706 !important;
+        background: linear-gradient(180deg, rgba(245, 158, 11, 0.08) 0%, #ffffff 52%) !important;
+    }
+    .stat-selaras.st-hijau {
+        border-left-color: #16a34a !important;
+        background: linear-gradient(180deg, rgba(22, 163, 74, 0.08) 0%, #ffffff 52%) !important;
+    }
+    .stat-selaras.st-biru {
+        border-left-color: #0d6efd !important;
+        background: linear-gradient(180deg, rgba(13, 110, 253, 0.08) 0%, #ffffff 52%) !important;
+    }
+    .stat-selaras.st-merah {
+        border-left-color: #dc2626 !important;
+        background: linear-gradient(180deg, rgba(220, 38, 38, 0.08) 0%, #ffffff 52%) !important;
+    }
+    .pkg-card-selaras {
+        transition: border-color .15s ease, box-shadow .15s ease;
+    }
     @media (min-width: 768px) {
         .w-md-auto {
             width: auto !important;
@@ -495,10 +519,6 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
         .unit-filter-scroll .nav-item {
             flex: 0 0 auto;
         }
-
-        .pkg-card {
-            transition: border-color .15s ease, box-shadow .15s ease;
-        }
     }
 </style>
 
@@ -508,7 +528,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
 
     <div class="row g-3 mb-4">
         <div class="col-6 col-lg-3">
-            <div class="stat st-kuning">
+            <div class="stat stat-selaras st-kuning">
                 <div>
                     <small>TOTAL UNIT & PAKET</small>
                     <h3 id="statTotalUnit"><?= (int)$stats['total'] ?> <span class="fs-6 fw-normal text-muted">/ <?= (int)$stats['total_paket'] ?> Paket</span></h3>
@@ -517,7 +537,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
             </div>
         </div>
         <div class="col-6 col-lg-3">
-            <div class="stat st-hijau">
+            <div class="stat stat-selaras st-hijau">
                 <div>
                     <small>STOK TERSEDIA</small>
                     <h3 id="statTersedia"><?= (int)$stats['tersedia'] ?></h3>
@@ -526,7 +546,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
             </div>
         </div>
         <div class="col-6 col-lg-3">
-            <div class="stat st-biru">
+            <div class="stat stat-selaras st-biru">
                 <div>
                     <small>SEDANG DISEWA</small>
                     <h3 id="statDisewa"><?= (int)$stats['disewa'] ?></h3>
@@ -535,7 +555,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
             </div>
         </div>
         <div class="col-6 col-lg-3">
-            <div class="stat st-merah">
+            <div class="stat stat-selaras st-merah">
                 <div>
                     <small>MAINTENANCE / RUSAK</small>
                     <h3 id="statPerbaikan"><?= (int)$stats['perbaikan'] ?></h3>
@@ -597,7 +617,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                 $rowStatus = $isMaint ? 'maintenance' : ($stokReady > 0 ? 'tersedia' : 'habis');
                 $statusBadgeClass = $isMaint
                     ? 'bg-danger-subtle text-danger-emphasis'
-                    : ($stokReady > 0 ? 'bg-success-subtle text-success-emphasis' : 'bg-warning-subtle text-warning-emphasis');
+                    : ($stokReady > 0 ? 'bg-success-subtle text-success-emphasis' : 'bg-primary-subtle text-primary-emphasis');
                 $statusText = $isMaint
                     ? 'Maintenance'
                     : ($stokReady > 0 ? 'Tersedia' : 'Habis / Disewa');
@@ -648,7 +668,7 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                     <?php foreach ($preparedPackages as $item):
                         $pkg = $item['raw'];
                     ?>
-                        <article class="pkg-card border rounded-4 p-3 bg-white shadow-sm" <?= $item['attrString'] ?>>
+                        <article class="pkg-card pkg-card-selaras border rounded-4 p-3 bg-white shadow-sm" <?= $item['attrString'] ?>>
                             <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
                                 <div class="d-flex align-items-center gap-2 min-w-0">
                                     <span class="badge bg-primary-subtle text-primary-emphasis"><?= admin_escape($pkg['label_badge']) ?></span>

@@ -71,7 +71,7 @@ admin_page_header('Log Serah Terima', 'handover', $branch, $branches, $branchId)
     <?php if ($truncated): ?>
         <div class="alert alert-info rounded-4">Hanya 300 log terbaru yang ditampilkan. Gunakan pencarian untuk mempersempit hasil.</div>
     <?php endif; ?>
-    <div class="d-md-none d-flex flex-column gap-3">
+    <div class="d-md-none d-flex flex-column gap-3" id="listLogSerahTerimaMobile">
         <?php foreach ($rows as $row):
             $isReturn = $row['jenis_log'] === 'pengembalian';
             $condition = match ($row['kondisi_unit']) {
@@ -80,7 +80,7 @@ admin_page_header('Log Serah Terima', 'handover', $branch, $branches, $branchId)
                 default => 'Baik',
             };
         ?>
-            <article class="card border-0 shadow-sm rounded-4">
+            <article class="card border-0 shadow-sm rounded-4 log-serah-terima-card">
                 <div class="card-body p-3">
                     <div class="d-flex justify-content-between gap-2">
                         <code class="text-primary fw-bold"><?= admin_escape($row['id_sewa']) ?></code>
@@ -103,11 +103,11 @@ admin_page_header('Log Serah Terima', 'handover', $branch, $branches, $branchId)
 
     <section class="card border-0 shadow-sm rounded-4 d-none d-md-block">
         <div class="table-responsive">
-            <table class="table align-middle mb-0">
+            <table class="table align-middle mb-0" id="tabelLogSerahTerima">
                 <thead><tr><th>Waktu</th><th>Kode sewa</th><th>Pelanggan</th><th>Paket</th><th>Jenis</th><th>Operator</th><th>Kondisi</th><th>Catatan</th></tr></thead>
                 <tbody>
                     <?php foreach ($rows as $row): ?>
-                        <tr>
+                        <tr class="log-serah-terima-row">
                             <td class="text-nowrap"><?= admin_escape(admin_format_datetime($row['waktu_log'])) ?></td>
                             <td><code class="text-primary"><?= admin_escape($row['id_sewa']) ?></code></td>
                             <td><?= admin_escape($row['nama_pelanggan']) ?></td>
@@ -122,5 +122,111 @@ admin_page_header('Log Serah Terima', 'handover', $branch, $branches, $branchId)
             </table>
         </div>
     </section>
+
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3 pt-1">
+        <small class="text-muted" id="infoLogSerahTerima"></small>
+        <ul class="pagination pagination-sm mb-0" id="pagingLogSerahTerima"></ul>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const allRows = Array.from(document.querySelectorAll('#tabelLogSerahTerima tbody tr.log-serah-terima-row'));
+            const allCards = Array.from(document.querySelectorAll('#listLogSerahTerimaMobile article.log-serah-terima-card'));
+            const infoEl = document.getElementById('infoLogSerahTerima');
+            const pagingEl = document.getElementById('pagingLogSerahTerima');
+
+            if ((!allRows.length && !allCards.length) || !infoEl || !pagingEl) return;
+
+            const DESKTOP_PER_PAGE = 5;
+            const MOBILE_PER_PAGE = 2;
+            const MOBILE_BREAKPOINT = 768;
+
+            let currentPage = 1;
+            const getPerPage = () => (window.innerWidth < MOBILE_BREAKPOINT ? MOBILE_PER_PAGE : DESKTOP_PER_PAGE);
+
+            function createPageItem(label, targetPage, disabled = false, active = false) {
+                const li = document.createElement('li');
+                li.className = 'page-item' + (disabled ? ' disabled' : '') + (active ? ' active' : '');
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'page-link';
+                btn.textContent = label;
+                if (!disabled && !active && targetPage !== null) {
+                    btn.addEventListener('click', () => {
+                        currentPage = targetPage;
+                        render();
+                    });
+                }
+                li.appendChild(btn);
+                return li;
+            }
+
+            function renderPagination(totalPages) {
+                pagingEl.innerHTML = '';
+                if (totalPages <= 1) return;
+
+                pagingEl.appendChild(createPageItem('«', currentPage - 1, currentPage === 1));
+
+                const startPage = Math.max(1, currentPage - 2);
+                const endPage = Math.min(totalPages, currentPage + 2);
+
+                if (startPage > 1) {
+                    pagingEl.appendChild(createPageItem('1', 1, false, currentPage === 1));
+                    if (startPage > 2) {
+                        pagingEl.appendChild(createPageItem('...', null, true));
+                    }
+                }
+
+                for (let p = startPage; p <= endPage; p++) {
+                    pagingEl.appendChild(createPageItem(String(p), p, false, p === currentPage));
+                }
+
+                if (endPage < totalPages) {
+                    if (endPage < totalPages - 1) {
+                        pagingEl.appendChild(createPageItem('...', null, true));
+                    }
+                    pagingEl.appendChild(createPageItem(String(totalPages), totalPages, false, currentPage === totalPages));
+                }
+
+                pagingEl.appendChild(createPageItem('»', currentPage + 1, currentPage === totalPages));
+            }
+
+            function render() {
+                const perPage = getPerPage();
+                const totalItems = Math.max(allRows.length, allCards.length);
+                const totalPages = Math.max(1, Math.ceil(totalItems / perPage));
+                if (currentPage > totalPages) currentPage = totalPages;
+
+                const startIdx = (currentPage - 1) * perPage;
+                const endIdx = startIdx + perPage;
+
+                allRows.forEach((tr, idx) => {
+                    tr.classList.toggle('d-none', idx < startIdx || idx >= endIdx);
+                });
+
+                allCards.forEach((card, idx) => {
+                    card.classList.toggle('d-none', idx < startIdx || idx >= endIdx);
+                });
+
+                infoEl.textContent = totalItems === 0 ?
+                    'Menampilkan 0 log' :
+                    `Menampilkan ${startIdx + 1}–${Math.min(endIdx, totalItems)} dari ${totalItems} log`;
+
+                renderPagination(totalPages);
+            }
+
+            let lastIsMobile = window.innerWidth < MOBILE_BREAKPOINT;
+            window.addEventListener('resize', () => {
+                const isMobile = window.innerWidth < MOBILE_BREAKPOINT;
+                if (isMobile !== lastIsMobile) {
+                    lastIsMobile = isMobile;
+                    currentPage = 1;
+                    render();
+                }
+            });
+
+            render();
+        });
+    </script>
 <?php endif; ?>
 <?php admin_page_footer(); ?>
