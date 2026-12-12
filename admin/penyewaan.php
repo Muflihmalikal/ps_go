@@ -56,8 +56,8 @@ function catat_serah_terima(PDO $pdo, string $idSewa, int $idOperator, string $j
     try {
         $pdo->exec('SAVEPOINT log_st');
         $stmt = $pdo->prepare(
-            'INSERT INTO log_serah_terima (id_sewa, id_operator, jenis_log, kondisi_unit, catatan)
-             VALUES (:sewa, :op, :jenis, :kondisi, :catatan)'
+            'INSERT INTO log_serah_terima (id_sewa, id_operator, jenis_log, foto_bukti, kondisi_unit, catatan)
+             VALUES (:sewa, :op, :jenis, NULL, :kondisi, :catatan)'
         );
         $stmt->execute([
             'sewa'    => $idSewa,
@@ -467,7 +467,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $allocStmt = $pdo->prepare('SELECT id_unit FROM penyewaan_unit WHERE id_sewa = :id');
                 $allocStmt->execute(['id' => $rentalId]);
                 sync_unit_status($pdo, $allocStmt->fetchAll(PDO::FETCH_COLUMN), 'disewa');
-                catat_serah_terima($pdo, $rentalId, (int)$user['id_user'], 'serah', 'baik', 'Serah terima unit (' . $via . ')');
+                catat_serah_terima($pdo, $rentalId, (int)$user['id_user'], 'penyerahan', 'baik', 'Serah terima unit (' . $via . ')');
                 catat_audit($pdo, (int)$user['id_user'], 'serah_terima', $rentalId, [
                     'via'             => $via,
                     'kode_dicocokkan' => $booking['tipe_layanan'] !== 'ditempat',
@@ -570,7 +570,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $preferState = $condition === 'baik' ? 'tersedia' : $condition;
             sync_unit_status($pdo, $allocatedUnits, $preferState);
-            catat_serah_terima($pdo, $rentalId, (int)$user['id_user'], 'terima', $condition, 'Pengembalian unit (' . $via . ')');
+            catat_serah_terima($pdo, $rentalId, (int)$user['id_user'], 'pengembalian', $condition, 'Pengembalian unit (' . $via . ')');
 
             if ($lateHours > 0) {
                 $totalDenda = $lateHours * $rateDenda;
@@ -876,7 +876,8 @@ $toleransiTeks = DENDA_TOLERANSI_PENGEMBALIAN_MENIT >= 60
     ? (int)(DENDA_TOLERANSI_PENGEMBALIAN_MENIT / 60) . ' jam'
     : DENDA_TOLERANSI_PENGEMBALIAN_MENIT . ' menit';
 
-admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
+$scanShortcut = (string) ($_GET['open_scanner'] ?? '') === '1';
+admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $branches, $branchId);
 ?>
 
 <?php if ($branchError): ?>
@@ -2886,6 +2887,9 @@ admin_page_header('Penyewaan', 'rentals', $branch, $branches, $branchId);
 
         const kodeDariUrl = bersih(new URLSearchParams(location.search).get('scan'));
         if (POLA_KODE.test(kodeDariUrl)) setTimeout(() => bukaPesanan(kodeDariUrl), 300);
+        if (new URLSearchParams(location.search).get('open_scanner') === '1') {
+            setTimeout(() => bootstrap.Modal.getOrCreateInstance($('modalScan')).show(), 150);
+        }
 
         function updateCountdowns() {
             const nowSec = Math.floor(Date.now() / 1000);

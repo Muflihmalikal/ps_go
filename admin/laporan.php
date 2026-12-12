@@ -70,6 +70,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $income = 0;
 $paidTransactions = 0;
 $rentalIncome = [];
+$incomeByMethod = [
+    'transfer' => ['total' => 0, 'count' => 0],
+    'qris' => ['total' => 0, 'count' => 0],
+    'cash' => ['total' => 0, 'count' => 0],
+];
 $fineIncome = 0;
 $paidFinesCount = 0;
 $paidFines = [];
@@ -87,6 +92,28 @@ if ($branchId) {
     );
     $incomeQuery->execute(['branch' => $branchId, 'start' => $startDate, 'end' => $endDate]);
     [$income, $paidTransactions] = $incomeQuery->fetch(PDO::FETCH_NUM);
+
+    $methodQuery = $pdo->prepare(
+        "SELECT p.metode_pembayaran, COALESCE(SUM(p.total_tagihan), 0) AS total, COUNT(*) AS jumlah
+           FROM pembayaran p
+           JOIN penyewaan s ON s.id_sewa = p.id_sewa
+          WHERE s.id_cabang = :branch
+            AND p.status_bayar = 'lunas'
+            AND p.waktu_bayar >= CAST(:start AS date)
+            AND p.waktu_bayar < CAST(:end AS date)
+            AND p.metode_pembayaran IN ('transfer', 'qris', 'cash')
+          GROUP BY p.metode_pembayaran"
+    );
+    $methodQuery->execute(['branch' => $branchId, 'start' => $startDate, 'end' => $endDate]);
+    foreach ($methodQuery->fetchAll() as $method) {
+        $key = (string) $method['metode_pembayaran'];
+        if (isset($incomeByMethod[$key])) {
+            $incomeByMethod[$key] = [
+                'total' => (float) $method['total'],
+                'count' => (int) $method['jumlah'],
+            ];
+        }
+    }
 
     $rentalQuery = $pdo->prepare(
         "SELECT p.waktu_bayar, p.total_tagihan, p.metode_pembayaran,
@@ -277,6 +304,66 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
         </div>
     </div>
 </div>
+
+<section class="card border-0 shadow-sm rounded-4 mb-4">
+    <div class="card-body p-3 p-md-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+            <div>
+                <h2 class="h5 fw-bold mb-1">Omzet per Metode Pembayaran</h2>
+                <small class="text-muted">Pendapatan sewa lunas pada periode <?= admin_escape($month) ?>.</small>
+            </div>
+            <span class="badge bg-primary-subtle text-primary-emphasis rounded-pill px-3 py-2">
+                <?= (int) $paidTransactions ?> transaksi
+            </span>
+        </div>
+        <div class="row g-3">
+            <?php foreach ([[
+                'key' => 'transfer',
+                'label' => 'Transfer',
+                'icon' => 'bi-bank',
+                'class' => 'text-primary',
+                'bg' => 'bg-primary-subtle',
+            ], [
+                'key' => 'qris',
+                'label' => 'QRIS',
+                'icon' => 'bi-qr-code-scan',
+                'class' => 'text-info-emphasis',
+                'bg' => 'bg-info-subtle',
+            ], [
+                'key' => 'cash',
+                'label' => 'Tunai',
+                'icon' => 'bi-cash-stack',
+                'class' => 'text-success',
+                'bg' => 'bg-success-subtle',
+            ]] as $method): ?>
+                <?php $summary = $incomeByMethod[$method['key']]; ?>
+                <div class="col-12 col-md-4">
+                    <article class="border rounded-4 p-3 h-100">
+                        <div class="d-flex align-items-center gap-3">
+                            <span class="<?= $method['bg'] ?> <?= $method['class'] ?> rounded-circle d-inline-flex align-items-center justify-content-center" style="width:44px;height:44px;">
+                                <i class="bi <?= $method['icon'] ?> fs-5" aria-hidden="true"></i>
+                            </span>
+                            <div class="min-w-0">
+                                <small class="text-muted fw-bold d-block"><?= $method['label'] ?></small>
+                                <strong class="d-block fs-5 tnum"><?= admin_escape(admin_money($summary['total'])) ?></strong>
+                                <small class="text-muted"><?= (int) $summary['count'] ?> transaksi lunas</small>
+                            </div>
+                        </div>
+                    </article>
+                </div>
+            <?php endforeach; ?>
+        </div>
+        <?php
+        $methodTotal = array_sum(array_column($incomeByMethod, 'total'));
+        $methodCount = array_sum(array_column($incomeByMethod, 'count'));
+        ?>
+        <?php if ((float) $methodTotal !== (float) $income || (int) $methodCount !== (int) $paidTransactions): ?>
+            <div class="alert alert-warning rounded-3 mb-0 mt-3" role="alert">
+                Ada transaksi lunas dengan metode pembayaran lain. Nilai tersebut tetap tercantum pada rincian pendapatan.
+            </div>
+        <?php endif; ?>
+    </div>
+</section>
 
 <section class="card border-0 shadow-sm rounded-4 mb-4">
     <div class="card-body p-3 p-md-4">

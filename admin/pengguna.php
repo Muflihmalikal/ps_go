@@ -190,6 +190,7 @@ if ($role === 'owner') {
 
 admin_page_header('Pengguna', 'users', $branch, $branches, $branchId);
 ?>
+<?php admin_tabs_akses('users', $branchId); ?>
 <?php if ($branchError): ?>
     <div class="alert alert-warning rounded-4"><?= admin_escape($branchError) ?></div>
 <?php endif; ?>

@@ -114,7 +114,7 @@ function admin_unit_has_open_rental(PDO $pdo, $unitId, $exceptRentalId)
 /**
  * Susunan menu sidebar panel staf, satu daftar per role.
  *
- * $m(teks, ikon, file, aktif, cabang)
+ * $m(teks, ikon, file, aktif, cabang, query)
  *   teks   : nama menu
  *   ikon   : kelas Bootstrap Icons
  *   file   : halaman tujuan (satu folder dengan _common.php). Kalau file-nya belum ada,
@@ -123,6 +123,7 @@ function admin_unit_has_open_rental(PDO $pdo, $unitId, $exceptRentalId)
  *   aktif  : nilai $active (argumen admin_page_header) yang menandai menu ini sedang dibuka;
  *            boleh satu nilai atau array
  *   cabang : true (bawaan) bila tautannya membawa ?branch_id=
+ *   query  : parameter tambahan pada tautan
  * $g(label, ...menu) : satu grup; label null = grup tanpa judul
  *
  * Beberapa role boleh menunjuk file yang sama dengan nama menu berbeda. Pembatasan
@@ -130,8 +131,9 @@ function admin_unit_has_open_rental(PDO $pdo, $unitId, $exceptRentalId)
  */
 function admin_menu($role)
 {
-    $m = fn($teks, $ikon, $file, $aktif, $cabang = true) => [
+    $m = fn($teks, $ikon, $file, $aktif, $cabang = true, $query = []) => [
         'teks' => $teks, 'ikon' => $ikon, 'file' => $file, 'aktif' => (array) $aktif, 'cabang' => $cabang,
+        'query' => $query,
     ];
     $g = fn($label, ...$items) => ['label' => $label, 'items' => $items];
 
@@ -146,7 +148,7 @@ function admin_menu($role)
             $g(
                 'Manajemen Cabang',
                 $m('Cabang & Rekening', 'bi-geo-alt', 'cabang.php', 'branches', false),
-                $m('Katalog Paket & Tarif', 'bi-tags', 'paket.php', 'packages')
+                $m('Katalog Paket & Tarif', 'bi-tags', 'unit-ps.php', ['units', 'packages'])
             ),
             $g(
                 'Keuangan',
@@ -170,7 +172,7 @@ function admin_menu($role)
             $g(
                 'Aset Cabang',
                 $m('Inventaris Unit PS', 'bi-box-seam', 'unit-ps.php', 'units'),
-                $m('Status Paket Cabang', 'bi-toggles', 'paket.php', 'packages')
+                $m('Status Paket Cabang', 'bi-toggles', 'status-paket.php', 'packages')
             ),
             $g(
                 'Laporan & Staf',
@@ -184,6 +186,7 @@ function admin_menu($role)
             $g(
                 'Layanan Sewa',
                 $m('Penyewaan & Kasir', 'bi-cash-coin', 'penyewaan.php', 'rentals'),
+                $m('Scan Barcode / QR', 'bi-upc-scan', 'penyewaan.php', 'scanner', true, ['open_scanner' => '1']),
                 $m('Denda Belum Lunas', 'bi-exclamation-circle', 'tunggakan.php', 'arrears')
             ),
             $g(
@@ -213,10 +216,14 @@ function admin_sidebar_menu($role, $active, $branchQuery)
                         <?php foreach ($items as $m):
                             $sedangAktif = in_array($active, $m['aktif'], true);
                             $adaHalaman  = is_file(__DIR__ . '/' . $m['file']);
+                            $href = $m['file'] . (!empty($m['cabang']) ? $branchQuery : '');
+                            if ($m['query']) {
+                                $href .= (strpos($href, '?') === false ? '?' : '&') . http_build_query($m['query']);
+                            }
                         ?>
                             <li>
                                 <?php if ($adaHalaman): ?>
-                                    <a href="<?= admin_escape($m['file'] . (!empty($m['cabang']) ? $branchQuery : '')) ?>"
+                                    <a href="<?= admin_escape($href) ?>"
                                         class="nav-link text-white d-flex align-items-center <?= $sedangAktif ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"
                                         <?= $sedangAktif ? 'aria-current="page"' : '' ?>>
                                         <i class="bi <?= admin_escape($m['ikon']) ?> me-3" aria-hidden="true"></i> <?= admin_escape($m['teks']) ?>
@@ -263,6 +270,13 @@ function admin_page_header($title, $active, $branch, $branches, $branchId)
         'reports'    => 'page-laporan',
         'users'      => 'page-pengguna',
         'branches'   => 'page-cabang',
+        'packages'   => 'page-paket',
+        'arrears'    => 'page-tunggakan',
+        'audit'      => 'page-audit',
+        'handover'   => 'page-serah-terima',
+        'scanner'    => 'page-penyewaan',
+        'availability' => 'page-ketersediaan',
+        'history'    => 'page-riwayat-selesai',
         default      => '',
     };
     $branchQuery = $branchId ? admin_branch_query($branchId) : '';

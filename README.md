@@ -24,7 +24,7 @@
 | **Transaksi & Rental** | Booking unit, pemilihan durasi sewa (12/24 jam), denda keterlambatan dengan toleransi 1 jam dan tarif tetap Rp10.000/jam, serta riwayat pesanan pelanggan. |
 | **Role Owner** | Mengelola seluruh cabang, pengguna staf, unit, penyewaan, pelanggan, dan laporan keuangan per cabang termasuk denda yang sudah dibayar. |
 | **Role Admin** | Mengelola unit, penyewaan, pelanggan, pengguna staf, dan laporan keuangan cabang yang ditugaskan. |
-| **Role Operator** | Mengelola proses penyewaan pada cabang yang ditugaskan. |
+| **Role Operator** | Menangani sewa dan kasir, scan barcode/QR, melihat ketersediaan unit serta riwayat selesai pada cabangnya; dashboard tidak menampilkan nominal omzet. |
 | **Role Pelanggan** | Melihat katalog, membuat booking/pembayaran, memantau pesanan, dan mengelola profil. |
 
 ---
@@ -59,9 +59,15 @@ ps_go/
 ├── admin/                # PANEL KHUSUS PENGELOLA / OPERATOR
 │   ├── index.php         # Dashboard utama admin & statistik rental
 │   ├── penyewaan.php     # Manajemen transaksi penyewaan aktif & histori
+│   ├── ketersediaan.php  # Status unit cabang, hanya baca (Operator)
+│   ├── riwayat-selesai.php # Riwayat check-out selesai (Operator)
 │   ├── unit-ps.php       # Kelola unit fisik PlayStation (tambah, edit status)
+│   ├── status-paket.php  # Aktif/nonaktif sementara paket per cabang
 │   ├── pelanggan.php     # Verifikasi akun & statistik transaksi pelanggan
 │   ├── cabang.php        # Mengelola data dan status cabang (khusus Owner)
+│   ├── tunggakan.php     # Daftar denda belum lunas dan konfirmasi pembayaran
+│   ├── audit-log.php     # Jejak aktivitas staf dan transaksi (khusus Owner)
+│   ├── serah-terima.php  # Riwayat penyerahan dan pengembalian unit
 │   ├── pengeluaran.php   # Jalur lama yang mengarahkan ke laporan keuangan
 │   └── laporan.php       # Laporan pendapatan sewa dan pengeluaran per cabang
 │
@@ -124,7 +130,9 @@ ps_go/
 #### 5. Folder `admin/`
 * Berisi halaman khusus dengan proteksi `require_role(['admin', 'owner', 'operator'])`.
 * **`unit-ps.php`**: Mengelola paket, tarif weekday/weekend, stok unit, serta status kondisi unit langsung di database.
+* **`status-paket.php`**: Halaman terpisah untuk menutup sementara paket saat unit cabang maintenance dan mengaktifkannya kembali.
 * **`penyewaan.php`**: Memproses sewa di tempat, verifikasi atau penolakan booking, tahap pengantaran/serah-terima, check-out, pengembalian stok, dan denda keterlambatan.
+* **`ketersediaan.php`** dan **`riwayat-selesai.php`**: Menyediakan informasi status unit cabang dan riwayat check-out secara read-only untuk Operator.
 * **`pelanggan.php`**: Verifikasi akun pelanggan dan pemantauan jumlah serta nilai transaksi per pelanggan.
 * **`cabang.php`**: Menambah dan mengubah data cabang, serta mengaktifkan atau menonaktifkan cabang tanpa menghapus riwayat transaksinya.
 * **`pengeluaran.php`**: Mengarahkan pengguna ke laporan keuangan untuk pencatatan dan rincian pengeluaran.
@@ -175,6 +183,8 @@ psql -U postgres -d ps_go -f database/migrations/004_hargatempat.sql
 psql -U postgres -d ps_go -f database/migrations/004_pembayaran_denda.sql
 psql -U postgres -d ps_go -f database/migrations/005_tarif_denda_tetap.sql
 psql -U postgres -d ps_go -f database/migrations/006_password_reset_tokens.sql
+psql -U postgres -d ps_go -f database/migrations/007_perbaikan_constraint_percobaan.sql
+psql -U postgres -d ps_go -f database/migrations/008_log_serah_terima_nullable.sql
 ```
 Untuk database yang sudah memakai skema sebelumnya, jalankan migrasi yang belum diterapkan, termasuk `006_password_reset_tokens.sql` untuk fitur reset password.
 

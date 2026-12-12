@@ -7,36 +7,116 @@ $user = current_user();
 $returnUrl = 'pelanggan.php' . ($branchId ? admin_branch_query($branchId) : '');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $customerId = filter_var($_POST['id_user'] ?? 0, FILTER_VALIDATE_INT);
-    if (!$customerId || !verify_csrf_token()) {
+    $action = (string) ($_POST['action'] ?? 'verify');
+    if (!verify_csrf_token()) {
         admin_flash('Permintaan tidak valid atau form kedaluwarsa. Muat ulang halaman, lalu coba lagi.');
     } else {
         try {
-            $update = $pdo->prepare(
-                "UPDATE users
-                    SET status_verifikasi = 'verified'
-                  WHERE id_user = :id
-                    AND role = 'pelanggan'
-                    AND is_active = TRUE
-                    AND status_verifikasi = 'unverified'
-                RETURNING id_user"
-            );
-            $update->execute(['id' => $customerId]);
-            if ($verifiedId = $update->fetchColumn()) {
-                admin_kirim_notifikasi(
-                    $pdo,
-                    (int)$verifiedId,
-                    'Akun Terverifikasi',
-                    'Akun Anda telah diverifikasi oleh admin. Sekarang Anda dapat melakukan penyewaan unit PlayStation.',
-                    'dashboard.php'
+            if ($action === 'verify') {
+                $customerId = filter_var($_POST['id_user'] ?? 0, FILTER_VALIDATE_INT);
+                if (!$customerId) {
+                    throw new InvalidArgumentException('Pelanggan tidak valid.');
+                }
+                $update = $pdo->prepare(
+                    "UPDATE users
+                        SET status_verifikasi = 'verified'
+                      WHERE id_user = :id
+                        AND role = 'pelanggan'
+                        AND is_active = TRUE
+                        AND status_verifikasi = 'unverified'
+                    RETURNING id_user"
                 );
-                admin_flash('Akun pelanggan berhasil diverifikasi.');
+                $update->execute(['id' => $customerId]);
+                if ($verifiedId = $update->fetchColumn()) {
+                    admin_kirim_notifikasi(
+                        $pdo,
+                        (int)$verifiedId,
+                        'Akun Terverifikasi',
+                        'Akun Anda telah diverifikasi oleh admin. Sekarang Anda dapat melakukan penyewaan unit PlayStation.',
+                        'dashboard.php'
+                    );
+                    admin_flash('Akun pelanggan berhasil diverifikasi.');
+                } else {
+                    throw new InvalidArgumentException('Akun tidak ditemukan, sudah diverifikasi, atau tidak aktif.');
+                }
+            } elseif ($action === 'create_walkin') {
+                if (!$branchId) {
+                    throw new InvalidArgumentException('Cabang belum ditentukan.');
+                }
+                $name = trim(preg_replace('/\s+/u', ' ', (string) ($_POST['nama'] ?? '')) ?? '');
+                $phone = preg_replace('/\D/', '', (string) ($_POST['no_wa'] ?? ''));
+                if (!preg_match('/^[\p{L}\p{M}][\p{L}\p{M} .\'-]*$/u', $name) || mb_strlen($name) < 2 || mb_strlen($name) > 100) {
+                    throw new InvalidArgumentException('Nama pelanggan walk-in tidak valid.');
+                }
+                if ($phone !== '' && !preg_match('/^08[1-9][0-9]{7,10}$/', $phone)) {
+                    throw new InvalidArgumentException('Nomor WhatsApp tidak valid.');
+                }
+
+                $email = 'walkin-' . $branchId . '-' . bin2hex(random_bytes(8)) . '@ps-go.local';
+                $insert = $pdo->prepare(
+                    "INSERT INTO users
+                     (id_cabang, nama, email, password, no_wa, role, is_walkin, is_active, status_verifikasi)
+                     VALUES (:branch, :name, :email, NULL, :phone, 'pelanggan', TRUE, TRUE, 'verified')"
+                );
+                $insert->execute([
+                    'branch' => $branchId,
+                    'name' => $name,
+                    'email' => $email,
+                    'phone' => $phone !== '' ? $phone : null,
+                ]);
+                admin_flash('Pelanggan walk-in "' . $name . '" berhasil ditambahkan.');
+            } elseif ($action === 'update_customer') {
+                if (!$branchId) {
+                    throw new InvalidArgumentException('Cabang belum ditentukan.');
+                }
+                $customerId = filter_var($_POST['id_user'] ?? 0, FILTER_VALIDATE_INT);
+                $name = trim(preg_replace('/\s+/u', ' ', (string) ($_POST['nama'] ?? '')) ?? '');
+                $phone = preg_replace('/\D/', '', (string) ($_POST['no_wa'] ?? ''));
+                if (!$customerId) {
+                    throw new InvalidArgumentException('Pelanggan tidak valid.');
+                }
+                if (!preg_match('/^[\p{L}\p{M}][\p{L}\p{M} .\'-]*$/u', $name) || mb_strlen($name) < 2 || mb_strlen($name) > 100) {
+                    throw new InvalidArgumentException('Nama pelanggan tidak valid.');
+                }
+                if ($phone !== '' && !preg_match('/^08[1-9][0-9]{7,10}$/', $phone)) {
+                    throw new InvalidArgumentException('Nomor WhatsApp tidak valid.');
+                }
+
+                $eligible = $pdo->prepare(
+                    "SELECT 1
+                       FROM users u
+                      WHERE u.id_user = :id
+                        AND u.role = 'pelanggan'
+                        AND u.is_active = TRUE
+                        AND (
+                            (u.is_walkin AND u.id_cabang = :branch)
+                            OR EXISTS (
+                                SELECT 1 FROM penyewaan s
+                                 WHERE s.id_user = u.id_user AND s.id_cabang = :branch
+                            )
+                        )"
+                );
+                $eligible->execute(['id' => $customerId, 'branch' => $branchId]);
+                if (!$eligible->fetchColumn()) {
+                    throw new InvalidArgumentException('Pelanggan tidak ditemukan pada cabang ini.');
+                }
+
+                $pdo->prepare(
+                    'UPDATE users SET nama = :name, no_wa = :phone, updated_at = now() WHERE id_user = :id'
+                )->execute([
+                    'name' => $name,
+                    'phone' => $phone !== '' ? $phone : null,
+                    'id' => $customerId,
+                ]);
+                admin_flash('Data pelanggan berhasil diperbarui.');
             } else {
-                admin_flash('Akun tidak ditemukan, sudah diverifikasi, atau tidak aktif.');
+                throw new InvalidArgumentException('Aksi pelanggan tidak dikenali.');
             }
+        } catch (InvalidArgumentException $e) {
+            admin_flash($e->getMessage());
         } catch (PDOException $e) {
-            error_log('Verifikasi akun pelanggan gagal: ' . $e->getMessage());
-            admin_flash('Verifikasi akun gagal. Silakan coba kembali.');
+            error_log('Pengelolaan pelanggan gagal: ' . $e->getMessage());
+            admin_flash('Data pelanggan gagal disimpan. Silakan coba kembali.');
         }
     }
     header('Location: ' . $returnUrl);
@@ -52,12 +132,8 @@ $pending = $pdo->query(
 
 $customers = [];
 if ($branchId) {
-    $havingClause = ($user['role'] ?? '') === 'admin'
-        ? 'HAVING COUNT(DISTINCT s.id_sewa) > 0'
-        : '';
-
     $customerQuery = $pdo->prepare(
-        "SELECT u.id_user, u.nama, u.email, u.no_wa,
+        "SELECT u.id_user, u.nama, u.email, u.no_wa, u.is_walkin,
             COUNT(DISTINCT s.id_sewa) AS jumlah_transaksi,
             COUNT(DISTINCT s.id_sewa) FILTER (WHERE p.status_bayar = 'lunas') AS transaksi_lunas,
             COALESCE(SUM(p.total_tagihan) FILTER (WHERE p.status_bayar = 'lunas'), 0) AS total_pengeluaran,
@@ -65,9 +141,13 @@ if ($branchId) {
        FROM users u
        LEFT JOIN penyewaan s ON s.id_user = u.id_user AND s.id_cabang = :branch
        LEFT JOIN pembayaran p ON p.id_sewa = s.id_sewa
-      WHERE u.role = 'pelanggan' AND u.is_active = TRUE AND u.is_walkin = FALSE
-      GROUP BY u.id_user, u.nama, u.email, u.no_wa
-      {$havingClause}
+      WHERE u.role = 'pelanggan'
+        AND u.is_active = TRUE
+        AND (
+            u.is_walkin = TRUE AND u.id_cabang = :branch
+            OR u.is_walkin = FALSE
+        )
+      GROUP BY u.id_user, u.nama, u.email, u.no_wa, u.is_walkin
       ORDER BY total_pengeluaran DESC, u.nama ASC"
     );
     $customerQuery->execute(['branch' => $branchId]);
@@ -79,6 +159,7 @@ $totalCustomers = count($customers);
 
 admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
 ?>
+<?php admin_tabs_akses('customers', $branchId); ?>
 <style>
     .pelanggan-table thead th {
         --bs-table-bg: #f8fafc;
@@ -303,11 +384,16 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                         <h5 class="fw-bold text-dark mb-1">Statistik Pelanggan</h5>
                         <small class="text-muted">Jumlah transaksi dan total pembayaran lunas di cabang ini</small>
                     </div>
-                    <?php if ($branchId): ?>
-                        <span class="badge <?= $totalCustomers > 0 ? 'bg-primary-subtle text-primary' : 'bg-secondary-subtle text-secondary-emphasis' ?> rounded-pill px-3 py-2">
-                            <?= $totalCustomers ?> Pelanggan
-                        </span>
-                    <?php endif; ?>
+                    <div class="d-flex align-items-center gap-2">
+                        <?php if ($branchId): ?>
+                            <button class="btn btn-sm btn-primary rounded-pill" type="button" data-bs-toggle="modal" data-bs-target="#modalWalkin">
+                                <i class="bi bi-person-plus me-1"></i> Tambah walk-in
+                            </button>
+                            <span class="badge <?= $totalCustomers > 0 ? 'bg-primary-subtle text-primary' : 'bg-secondary-subtle text-secondary-emphasis' ?> rounded-pill px-3 py-2">
+                                <?= $totalCustomers ?> Pelanggan
+                            </span>
+                        <?php endif; ?>
+                    </div>
                 </div>
 
                 <?php if (!$branchId): ?>
@@ -344,8 +430,8 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                         ?>
                             <article class="cust-card border rounded-4 p-3 bg-white shadow-sm" data-search="<?= admin_escape($item['search']) ?>">
                                 <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
-                                    <span class="tag-mini <?= $item['hasTx'] ? 'bg-primary-subtle text-primary' : 'bg-secondary-subtle text-secondary-emphasis' ?>">
-                                        <?= $item['hasTx'] ? 'Member Aktif' : 'Pelanggan Baru' ?>
+                                    <span class="tag-mini <?= $customer['is_walkin'] ? 'bg-warning-subtle text-warning-emphasis' : ($item['hasTx'] ? 'bg-primary-subtle text-primary' : 'bg-secondary-subtle text-secondary-emphasis') ?>">
+                                        <?= $customer['is_walkin'] ? 'Walk-in' : ($item['hasTx'] ? 'Member Aktif' : 'Pelanggan Baru') ?>
                                     </span>
                                     <small class="text-muted">
                                         <?= admin_escape(admin_format_datetime($customer['transaksi_terakhir'])) ?>
@@ -374,6 +460,13 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                                         <div class="fw-bold text-primary fs-6 lh-sm my-1"><?= admin_money($customer['total_pengeluaran']) ?></div>
                                     </div>
                                 </div>
+                                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill mt-3 w-100 btn-edit-pelanggan"
+                                    data-bs-toggle="modal" data-bs-target="#modalEditPelanggan"
+                                    data-id="<?= (int) $customer['id_user'] ?>"
+                                    data-name="<?= admin_escape($customer['nama']) ?>"
+                                    data-phone="<?= admin_escape($customer['no_wa'] ?? '') ?>">
+                                    <i class="bi bi-pencil-square me-1"></i> Edit data
+                                </button>
                             </article>
                         <?php endforeach; ?>
                         <div id="emptyCustCard" class="text-center text-muted py-4 border rounded-4 bg-light d-none">
@@ -390,6 +483,7 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                                     <th class="text-center">Total Transaksi</th>
                                     <th class="text-end">Total Dibelanjakan</th>
                                     <th class="text-end">Transaksi Terakhir</th>
+                                    <th class="text-end">Aksi</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -400,8 +494,8 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                                         <td>
                                             <div class="cust-truncate-box">
                                                 <div class="mb-1">
-                                                    <span class="tag-mini <?= $item['hasTx'] ? 'bg-primary-subtle text-primary' : 'bg-secondary-subtle text-secondary-emphasis' ?>">
-                                                        <?= $item['hasTx'] ? 'Member Aktif' : 'Pelanggan Baru' ?>
+                                                    <span class="tag-mini <?= $customer['is_walkin'] ? 'bg-warning-subtle text-warning-emphasis' : ($item['hasTx'] ? 'bg-primary-subtle text-primary' : 'bg-secondary-subtle text-secondary-emphasis') ?>">
+                                                        <?= $customer['is_walkin'] ? 'Walk-in' : ($item['hasTx'] ? 'Member Aktif' : 'Pelanggan Baru') ?>
                                                     </span>
                                                 </div>
                                                 <div class="fw-bold text-dark text-truncate" title="<?= admin_escape($customer['nama']) ?>">
@@ -415,10 +509,19 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                                         <td class="text-center fw-bold text-dark"><?= (int)$customer['jumlah_transaksi'] ?></td>
                                         <td class="text-end text-nowrap fw-bold text-primary small"><?= admin_money($customer['total_pengeluaran']) ?></td>
                                         <td class="text-end text-muted small"><?= admin_escape(admin_format_datetime($customer['transaksi_terakhir'])) ?></td>
+                                        <td class="text-end">
+                                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill btn-edit-pelanggan"
+                                                data-bs-toggle="modal" data-bs-target="#modalEditPelanggan"
+                                                data-id="<?= (int) $customer['id_user'] ?>"
+                                                data-name="<?= admin_escape($customer['nama']) ?>"
+                                                data-phone="<?= admin_escape($customer['no_wa'] ?? '') ?>">
+                                                Edit
+                                            </button>
+                                        </td>
                                     </tr>
                                 <?php endforeach; ?>
                                 <tr id="emptyCustRow" class="d-none">
-                                    <td colspan="4" class="text-center text-muted py-4">Tidak ada pelanggan yang cocok dengan pencarian.</td>
+                                    <td colspan="5" class="text-center text-muted py-4">Tidak ada pelanggan yang cocok dengan pencarian.</td>
                                 </tr>
                             </tbody>
                         </table>
@@ -434,8 +537,79 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
     </div>
 </div>
 
+<div class="modal fade" id="modalWalkin" tabindex="-1" aria-labelledby="judulModalWalkin" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="post" class="modal-content border-0 rounded-4 shadow">
+            <div class="modal-header">
+                <div>
+                    <h2 class="modal-title h5 fw-bold" id="judulModalWalkin">Tambah pelanggan walk-in</h2>
+                    <p class="text-muted small mb-0">Pelanggan akan langsung terverifikasi untuk transaksi di cabang ini.</p>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="create_walkin">
+                <input type="hidden" name="branch_id" value="<?= $branchId ?>">
+                <div class="mb-3">
+                    <label class="form-label" for="namaWalkin">Nama pelanggan</label>
+                    <input class="form-control" id="namaWalkin" name="nama" maxlength="100" required>
+                </div>
+                <div>
+                    <label class="form-label" for="waWalkin">WhatsApp <span class="text-muted">(opsional)</span></label>
+                    <input class="form-control" id="waWalkin" name="no_wa" maxlength="20" placeholder="08xxxxxxxxxx">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-primary">Tambah pelanggan</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="modal fade" id="modalEditPelanggan" tabindex="-1" aria-labelledby="judulModalEditPelanggan" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="post" class="modal-content border-0 rounded-4 shadow">
+            <div class="modal-header">
+                <div>
+                    <h2 class="modal-title h5 fw-bold" id="judulModalEditPelanggan">Edit data pelanggan</h2>
+                    <p class="text-muted small mb-0">Email tidak dapat diubah dari halaman ini.</p>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="update_customer">
+                <input type="hidden" name="branch_id" value="<?= $branchId ?>">
+                <input type="hidden" name="id_user" id="editPelangganId">
+                <div class="mb-3">
+                    <label class="form-label" for="editPelangganNama">Nama pelanggan</label>
+                    <input class="form-control" id="editPelangganNama" name="nama" maxlength="100" required>
+                </div>
+                <div>
+                    <label class="form-label" for="editPelangganWa">WhatsApp <span class="text-muted">(opsional)</span></label>
+                    <input class="form-control" id="editPelangganWa" name="no_wa" maxlength="20" placeholder="08xxxxxxxxxx">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-primary">Simpan perubahan</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <script>
     document.addEventListener('DOMContentLoaded', () => {
+        document.querySelectorAll('.btn-edit-pelanggan').forEach((button) => {
+            button.addEventListener('click', () => {
+                document.getElementById('editPelangganId').value = button.dataset.id || '';
+                document.getElementById('editPelangganNama').value = button.dataset.name || '';
+                document.getElementById('editPelangganWa').value = button.dataset.phone || '';
+            });
+        });
+
         function setupDualPagination({
             rowSelector,
             cardSelector,

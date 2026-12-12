@@ -1516,6 +1516,19 @@ body.page-dashboard.bg-light {
     position: relative;
 }
 
+.ps-tabel-fallback {
+    margin-top: 12px;
+    color: var(--ps-ink-2);
+    font-size: 12px;
+}
+
+.ps-tabel-fallback summary {
+    width: fit-content;
+    cursor: pointer;
+    color: var(--ps-primary);
+    font-weight: 600;
+}
+
 /* ---------- Tabel ringkas dalam kartu ---------- */
 .ps-tabel-bungkus {
     margin-top: 16px;
