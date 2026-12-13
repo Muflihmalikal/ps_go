@@ -17,7 +17,6 @@ function monitor_terlambat(array $r, int $akhirTs, int $sekarang): bool
         && ($r['status_sewa'] === 'terlambat' || $akhirTs < $sekarang);
 }
 
-
 function monitor_status(array $r, bool $terlambat): array
 {
     if ($terlambat) {
@@ -49,23 +48,28 @@ function monitor_bool($v): bool
     return $v === true || $v === 't' || $v === 'true' || $v === 1 || $v === '1';
 }
 
-$user      = current_user();
-$sekarang  = time();
+$user        = current_user();
+$sekarang    = time();
 $validStatus = ['all', 'menunggu', 'proses', 'aktif', 'lewat'];
-$status = (string) ($_GET['status'] ?? 'all');
+$status      = (string) ($_GET['status'] ?? 'all');
 if (!in_array($status, $validStatus, true)) {
     $status = 'all';
 }
 $cari = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 60);
 
-$dasarAktif = "s.status_sewa NOT IN ('selesai', 'ditolak', 'dibatalkan')";
+// 2 item per halaman baik di desktop maupun mobile
+$perPage = 2;
+$hal     = max(1, (int) ($_GET['hal'] ?? 1));
+
+$dasarAktif   = "s.status_sewa NOT IN ('selesai', 'ditolak', 'dibatalkan')";
 $sqlTerlambat = "(s.status_sewa IN ('aktif', 'habis', 'terlambat') AND (s.status_sewa = 'terlambat' OR s.waktu_kembali_rencana < now()))";
 $sqlBerjalan  = "(s.status_sewa IN ('aktif', 'habis', 'terlambat') AND NOT (s.status_sewa = 'terlambat' OR s.waktu_kembali_rencana < now()))";
 
 $galat      = null;
 $ringkasan  = [];
 $rows       = [];
-$terpotong  = false;
+$totalItems = 0;
+$totalPages = 1;
 $cabangId   = 0;
 
 try {
@@ -87,7 +91,7 @@ try {
     )->fetchAll();
 
     $idCabangAda = array_map(fn($c) => (int) $c['id_cabang'], $ringkasan);
-    $cabangId = (int) (filter_var($_GET['cabang'] ?? 0, FILTER_VALIDATE_INT) ?: 0);
+    $cabangId    = (int) (filter_var($_GET['cabang'] ?? 0, FILTER_VALIDATE_INT) ?: 0);
     if (!in_array($cabangId, $idCabangAda, true)) {
         $cabangId = 0;
     }
@@ -95,7 +99,7 @@ try {
     $filters = [$dasarAktif];
     $params  = [];
     if ($cabangId) {
-        $filters[] = 's.id_cabang = :cabang';
+        $filters[]        = 's.id_cabang = :cabang';
         $params['cabang'] = $cabangId;
     }
     if ($status === 'menunggu') {
@@ -108,10 +112,33 @@ try {
         $filters[] = $sqlTerlambat;
     }
     if ($cari !== '') {
-        $like = '%' . addcslashes($cari, '%_\\') . '%';
+        $like      = '%' . addcslashes($cari, '%_\\') . '%';
         $filters[] = '(s.id_sewa ILIKE :q1 OR u.nama ILIKE :q2 OR alloc.daftar_serial ILIKE :q3)';
         $params['q1'] = $params['q2'] = $params['q3'] = $like;
     }
+
+    $whereSql = implode(' AND ', $filters);
+    $joinSql  = "FROM penyewaan s
+                 JOIN cabang c         ON c.id_cabang = s.id_cabang
+                 JOIN users u          ON u.id_user = s.id_user
+                 JOIN paket_sewa paket ON paket.id_paket = s.id_paket
+                 LEFT JOIN pembayaran b ON b.id_sewa = s.id_sewa
+                 LEFT JOIN LATERAL (
+                      SELECT string_agg(up.kode_barcode, ', ' ORDER BY up.id_unit)    AS daftar_serial,
+                             string_agg(up.nama_unit_ruang, ', ' ORDER BY up.id_unit) AS daftar_ruang
+                        FROM penyewaan_unit pu
+                        JOIN unit_ps up ON up.id_unit = pu.id_unit
+                       WHERE pu.id_sewa = s.id_sewa
+                 ) alloc ON TRUE";
+
+    $stCount = $pdo->prepare("SELECT COUNT(*) {$joinSql} WHERE {$whereSql}");
+    $stCount->execute($params);
+    $totalItems = (int) $stCount->fetchColumn();
+    $totalPages = max(1, (int) ceil($totalItems / $perPage));
+    if ($hal > $totalPages) {
+        $hal = $totalPages;
+    }
+    $offset = ($hal - 1) * $perPage;
 
     $st = $pdo->prepare(
         "SELECT s.id_sewa, s.id_cabang, c.nama_cabang, s.tipe_layanan, s.tipe_sewa, s.durasi, s.status_sewa,
@@ -120,33 +147,23 @@ try {
                 paket.nama_paket,
                 b.status_bayar, b.metode_pembayaran, b.total_tagihan,
                 alloc.daftar_serial, alloc.daftar_ruang
-           FROM penyewaan s
-           JOIN cabang c         ON c.id_cabang = s.id_cabang
-           JOIN users u          ON u.id_user = s.id_user
-           JOIN paket_sewa paket ON paket.id_paket = s.id_paket
-           LEFT JOIN pembayaran b ON b.id_sewa = s.id_sewa
-           LEFT JOIN LATERAL (
-                SELECT string_agg(up.kode_barcode, ', ' ORDER BY up.id_unit)     AS daftar_serial,
-                       string_agg(up.nama_unit_ruang, ', ' ORDER BY up.id_unit)  AS daftar_ruang
-                  FROM penyewaan_unit pu
-                  JOIN unit_ps up ON up.id_unit = pu.id_unit
-                 WHERE pu.id_sewa = s.id_sewa
-           ) alloc ON TRUE
-          WHERE " . implode(' AND ', $filters) . "
+           {$joinSql}
+          WHERE {$whereSql}
           ORDER BY CASE WHEN $sqlTerlambat THEN 0
                         WHEN s.status_sewa IN ('aktif', 'habis') THEN 1
                         WHEN s.status_sewa IN ('siap', 'diantar', 'sampai') THEN 2
                         ELSE 3 END,
                    CASE WHEN s.status_sewa IN ('aktif', 'habis', 'terlambat') THEN s.waktu_kembali_rencana ELSE s.waktu_mulai END,
                    s.id_sewa
-          LIMIT 301"
+          LIMIT :limit OFFSET :offset"
     );
-    $st->execute($params);
-    $rows = $st->fetchAll();
-    if (count($rows) > 300) {
-        $terpotong = true;
-        $rows = array_slice($rows, 0, 300);
+    foreach ($params as $k => $v) {
+        $st->bindValue($k, $v);
     }
+    $st->bindValue('limit', $perPage, PDO::PARAM_INT);
+    $st->bindValue('offset', $offset, PDO::PARAM_INT);
+    $st->execute();
+    $rows = $st->fetchAll();
 } catch (PDOException $e) {
     error_log('Monitor penyewaan gagal dimuat: ' . $e->getMessage());
     $galat = 'Data transaksi belum bisa dimuat. Coba muat ulang halaman.';
@@ -171,9 +188,12 @@ foreach ($ringkasan as $c) {
     }
 }
 
-$url = function (array $ubah = []) use ($status, $cabangId, $cari): string {
-    $q = array_merge(['status' => $status, 'cabang' => $cabangId, 'q' => $cari], $ubah);
-    $q = array_filter($q, fn($v) => $v !== '' && $v !== 0 && $v !== 'all');
+$url = function (array $ubah = []) use ($status, $cabangId, $cari, $hal): string {
+    $q = array_merge(['status' => $status, 'cabang' => $cabangId, 'q' => $cari, 'hal' => $hal], $ubah);
+    if (!array_key_exists('hal', $ubah) && count($ubah) > 0) {
+        unset($q['hal']);
+    }
+    $q = array_filter($q, fn($v) => $v !== '' && $v !== 0 && $v !== 'all' && $v !== 1);
     return 'monitor-penyewaan.php' . ($q ? '?' . http_build_query($q) : '');
 };
 
@@ -182,6 +202,130 @@ $tglSekarang = (new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta')))-
 admin_page_header('Monitor Penyewaan', 'monitor', null, [], 0);
 ?>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Mulish:wght@600;700;800&family=Source+Code+Pro:wght@500;600&display=swap">
+<style>
+    .ps-kpi-selaras {
+        text-align: left;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        border-left-width: 4px !important;
+        border-left-style: solid !important;
+        border-radius: 12px;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+    .ps-kpi-selaras.ps-kpi-amber {
+        border-left-color: #d97706 !important;
+        background: linear-gradient(180deg, rgba(245, 158, 11, 0.08) 0%, #ffffff 48%) !important;
+    }
+    .ps-kpi-selaras.ps-kpi-biru {
+        border-left-color: #0d6efd !important;
+        background: linear-gradient(180deg, rgba(13, 110, 253, 0.08) 0%, #ffffff 48%) !important;
+    }
+    .ps-kpi-selaras.ps-kpi-koral {
+        border-left-color: #dc2626 !important;
+        background: linear-gradient(180deg, rgba(220, 38, 38, 0.08) 0%, #ffffff 48%) !important;
+    }
+    .ps-kpi-selaras.ps-kpi-hijau {
+        border-left-color: #16a34a !important;
+        background: linear-gradient(180deg, rgba(22, 163, 74, 0.08) 0%, #ffffff 48%) !important;
+    }
+    .ps-kpi-selaras .ps-kpi-ikon {
+        width: 30px;
+        height: 30px;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        font-size: 0.95rem;
+    }
+    .ps-kpi-selaras.ps-kpi-amber .ps-kpi-ikon {
+        background: rgba(245, 158, 11, 0.16);
+        color: #b45309;
+    }
+    .ps-kpi-selaras.ps-kpi-biru .ps-kpi-ikon {
+        background: rgba(13, 110, 253, 0.14);
+        color: #0d6efd;
+    }
+    .ps-kpi-selaras.ps-kpi-koral .ps-kpi-ikon {
+        background: rgba(220, 38, 38, 0.14);
+        color: #b91c1c;
+    }
+    .ps-kpi-selaras.ps-kpi-hijau .ps-kpi-ikon {
+        background: rgba(22, 163, 74, 0.14);
+        color: #15803d;
+    }
+    .ps-tabel-bersih {
+        background-color: #ffffff;
+    }
+    .ps-tabel-bersih thead th {
+        background-color: #f8f9fa !important;
+        color: #111827 !important;
+        font-size: 0.78rem;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        border-bottom: 1px solid #e9ecef !important;
+        background-image: none !important;
+        box-shadow: none !important;
+    }
+    .ps-tabel-bersih tbody tr,
+    .ps-tabel-bersih tbody th,
+    .ps-tabel-bersih tbody td,
+    .ps-tabel-bersih tfoot th,
+    .ps-tabel-bersih tfoot td {
+        background-color: #ffffff !important;
+        background-image: none !important;
+        box-shadow: none !important;
+    }
+    .ps-tabel-bersih tbody tr:hover th,
+    .ps-tabel-bersih tbody tr:hover td {
+        background-color: #f8f9fa !important;
+    }
+    .ps-tabel-bersih .ps-mono {
+        background: transparent !important;
+        padding: 0 !important;
+    }
+    .ps-pager-group {
+        display: inline-flex;
+        align-items: stretch;
+        border-radius: 6px;
+        overflow: hidden;
+        border: 1px solid #d1d5db;
+        background: #ffffff;
+    }
+    .ps-pager-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 34px;
+        height: 34px;
+        padding: 0 10px;
+        font-size: 0.875rem;
+        font-weight: 500;
+        text-decoration: none;
+        color: #0d6efd;
+        background: #ffffff;
+        border-right: 1px solid #d1d5db;
+        line-height: 1;
+    }
+    .ps-pager-btn:last-child {
+        border-right: none;
+    }
+    .ps-pager-btn:hover:not(.is-disabled):not(.is-active) {
+        background: #f3f4f6;
+        color: #0a58ca;
+    }
+    .ps-pager-btn.is-active {
+        background: #0d6efd;
+        color: #ffffff;
+        font-weight: 600;
+    }
+    .ps-pager-btn.is-disabled {
+        background: #f3f4f6;
+        color: #6b7280;
+        pointer-events: none;
+    }
+</style>
 
 <div class="dash">
     <section class="ps-hero" aria-label="Monitor penyewaan">
@@ -204,13 +348,13 @@ admin_page_header('Monitor Penyewaan', 'monitor', null, [], 0);
     <?php else: ?>
         <div class="row g-3">
             <?php foreach ([
-                ['amber', 'bi-collection',  'Transaksi Aktif',        number_format($tot['aktif'], 0, ',', '.'),     'Belum selesai'],
-                ['biru',  'bi-play-circle', 'Sedang Berjalan',        number_format($tot['berjalan'], 0, ',', '.'),  'Unit sedang disewa'],
-                ['koral', 'bi-alarm',       'Terlambat',              number_format($tot['terlambat'], 0, ',', '.'), 'Lewat jadwal kembali'],
-                ['hijau', 'bi-cash-stack',  'Nilai Transaksi Aktif',  admin_money($tot['nilai']),                    'Total tagihan transaksi aktif'],
+                ['amber', 'bi-collection',  'Transaksi Aktif',       number_format($tot['aktif'], 0, ',', '.'),     'Belum selesai'],
+                ['biru',  'bi-play-circle', 'Sedang Berjalan',       number_format($tot['berjalan'], 0, ',', '.'),  'Unit sedang disewa'],
+                ['koral', 'bi-alarm',       'Terlambat',             number_format($tot['terlambat'], 0, ',', '.'), 'Lewat jadwal kembali'],
+                ['hijau', 'bi-cash-stack',  'Nilai Transaksi Aktif', admin_money($tot['nilai']),                    'Total tagihan transaksi aktif'],
             ] as [$tone, $ikon, $label, $nilai, $ket]): ?>
                 <div class="col-6 col-xl-3">
-                    <div class="ps-kpi ps-kpi-<?= $tone ?>">
+                    <div class="ps-kpi ps-kpi-selaras ps-kpi-<?= $tone ?>">
                         <div class="ps-kpi-head">
                             <span><?= admin_escape($label) ?></span>
                             <span class="ps-kpi-ikon"><i class="bi <?= $ikon ?>" aria-hidden="true"></i></span>
@@ -233,7 +377,7 @@ admin_page_header('Monitor Penyewaan', 'monitor', null, [], 0);
                 <p class="ps-kosong">Belum ada cabang.</p>
             <?php else: ?>
                 <div class="ps-tabel-bungkus" style="margin-top: 0;">
-                    <table class="ps-tabel ps-tabel-lega">
+                    <table class="ps-tabel ps-tabel-lega ps-tabel-bersih">
                         <thead>
                             <tr>
                                 <th scope="col">Cabang</th>
@@ -316,9 +460,9 @@ admin_page_header('Monitor Penyewaan', 'monitor', null, [], 0);
             <div class="ps-card-head">
                 <div>
                     <h3 class="ps-card-judul" id="judulDaftar">Daftar Transaksi Aktif</h3>
-                    <p class="ps-card-ket">Terlambat paling atas, lalu yang paling cepat berakhir<?= $terpotong ? ' · menampilkan 300 transaksi pertama, persempit dengan filter' : '' ?></p>
+                    <p class="ps-card-ket">Terlambat paling atas, lalu yang paling cepat berakhir · <?= $perPage ?> data per halaman</p>
                 </div>
-                <span class="ps-card-angka"><?= count($rows) ?> transaksi</span>
+                <span class="ps-card-angka"><?= $totalItems ?> transaksi</span>
             </div>
 
             <?php if (!$rows): ?>
@@ -346,12 +490,12 @@ admin_page_header('Monitor Penyewaan', 'monitor', null, [], 0);
                 }
             ?>
                 <div class="ps-tabel-bungkus d-none d-md-block" style="margin-top: 0;">
-                    <table class="ps-tabel ps-tabel-lega" id="tabelMonitor">
+                    <table class="ps-tabel ps-tabel-lega ps-tabel-bersih" id="tabelMonitor">
                         <thead>
                             <tr>
                                 <th scope="col">Pesanan</th>
                                 <th scope="col">Pelanggan</th>
-                                <th scope="col">Paket &amp; Unit</th>
+                                <th scope="col">Paket & Unit</th>
                                 <th scope="col">Jadwal</th>
                                 <th scope="col">Sisa Waktu</th>
                                 <th scope="col">Status</th>
@@ -433,6 +577,31 @@ admin_page_header('Monitor Penyewaan', 'monitor', null, [], 0);
                         </article>
                     <?php endforeach; ?>
                 </div>
+
+                <?php if ($totalPages > 1): ?>
+                    <nav class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 pt-3" style="border-top: 1px solid var(--ps-surface-high);" aria-label="Navigasi halaman daftar transaksi aktif">
+                        <span class="ps-card-ket tnum">
+                            Halaman <?= (int) $hal ?> dari <?= (int) $totalPages ?> · <?= (int) $totalItems ?> transaksi
+                        </span>
+                        <div class="ps-pager-group tnum" role="group" aria-label="Halaman">
+                            <a href="<?= admin_escape($url(['hal' => max(1, $hal - 1)])) ?>"
+                               class="ps-pager-btn <?= $hal <= 1 ? 'is-disabled' : '' ?>"
+                               <?= $hal <= 1 ? 'aria-disabled="true" tabindex="-1"' : '' ?>
+                               aria-label="Halaman sebelumnya">«</a>
+                            <?php for ($i = 1; $i <= $totalPages; $i++): ?>
+                                <a href="<?= admin_escape($url(['hal' => $i])) ?>"
+                                   class="ps-pager-btn <?= $i === (int) $hal ? 'is-active' : '' ?>"
+                                   <?= $i === (int) $hal ? 'aria-current="page"' : '' ?>>
+                                    <?= $i ?>
+                                </a>
+                            <?php endfor; ?>
+                            <a href="<?= admin_escape($url(['hal' => min($totalPages, $hal + 1)])) ?>"
+                               class="ps-pager-btn <?= $hal >= $totalPages ? 'is-disabled' : '' ?>"
+                               <?= $hal >= $totalPages ? 'aria-disabled="true" tabindex="-1"' : '' ?>
+                               aria-label="Halaman berikutnya">»</a>
+                        </div>
+                    </nav>
+                <?php endif; ?>
             <?php endif; ?>
         </section>
     <?php endif; ?>
@@ -470,7 +639,6 @@ admin_page_header('Monitor Penyewaan', 'monitor', null, [], 0);
             });
         }
 
-        // Muat ulang otomatis tiap 60 detik, kecuali tab tersembunyi atau sedang mengisi kolom.
         setInterval(function() {
             if (document.visibilityState !== 'visible') return;
             var a = document.activeElement;

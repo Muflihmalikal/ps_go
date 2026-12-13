@@ -48,13 +48,12 @@ function menuAktif($file, $halaman)
           </a>
         </li>
       <?php endif; ?>
-            <li class="nav-item">
-        <form method="POST" action="<?= $base ?>logout.php" class="m-0">
-          <?= csrf_field() ?>
-          <button type="submit" class="nav-link text-white opacity-75 d-flex align-items-center w-100 bg-transparent border-0 text-start">
-            <i class="bi bi-box-arrow-right me-3"></i> Logout
-          </button>
-        </form>
+
+      <li class="nav-item mt-2">
+        <button type="button" class="sidebar-btn-keluar" data-bs-toggle="modal" data-bs-target="#modalKeluarPelanggan">
+          <i class="bi bi-box-arrow-left me-3" aria-hidden="true"></i>
+          <span>Keluar</span>
+        </button>
       </li>
     <?php endif; ?>
   </ul>

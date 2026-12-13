@@ -54,6 +54,70 @@ if ($userLogin) {
     <?php if ($tampilCabang): ?>
         <link rel="stylesheet" href="<?= e($base) ?>assets/css/cabang.css" />
     <?php endif; ?>
+    <style>
+        aside#sidebar .sidebar-btn-keluar {
+            display: flex !important;
+            align-items: center !important;
+            width: 100% !important;
+            padding: 12px 16px !important;
+            border-radius: 10px !important;
+            border: 1px solid rgba(239, 68, 68, 0.72) !important;
+            background: rgba(127, 29, 29, 0.24) !important;
+            color: #ef4444 !important;
+            font-weight: 700 !important;
+            font-size: 0.95rem !important;
+            text-align: left !important;
+            box-shadow: none !important;
+            transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+        }
+        aside#sidebar .sidebar-btn-keluar i {
+            color: #ef4444 !important;
+            font-size: 1rem !important;
+        }
+        aside#sidebar .sidebar-btn-keluar:hover {
+            background: rgba(185, 28, 28, 0.36) !important;
+            border-color: #f87171 !important;
+            color: #f87171 !important;
+        }
+        aside#sidebar .sidebar-btn-keluar:hover i {
+            color: #f87171 !important;
+        }
+        .ps-logout-modal .modal-content {
+            border: 1px solid #e5e7eb;
+            border-radius: 16px;
+            box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
+        }
+        .ps-logout-ikon {
+            color: #0d6efd;
+            font-size: 1.5rem;
+            line-height: 1;
+        }
+        .ps-logout-btn-ya {
+            background-color: #0d6efd;
+            border-color: #0d6efd;
+            color: #ffffff;
+            font-weight: 600;
+            border-radius: 8px;
+            padding: 9px 14px;
+        }
+        .ps-logout-btn-ya:hover {
+            background-color: #0b5ed7;
+            border-color: #0a58ca;
+            color: #ffffff;
+        }
+        .ps-logout-btn-batal {
+            background-color: #ffffff;
+            border: 1px solid #e5e7eb;
+            color: #111827;
+            font-weight: 500;
+            border-radius: 8px;
+            padding: 9px 14px;
+        }
+        .ps-logout-btn-batal:hover {
+            background-color: #f9fafb;
+            color: #111827;
+        }
+    </style>
 </head>
 
 <body class="bg-light page-beranda">
@@ -120,12 +184,6 @@ if ($userLogin) {
                                 <span class="d-block fw-bold app-topbar-name"><?= e($userLogin['nama']) ?></span>
                                 <small class="text-muted app-topbar-role"><?= e(ucfirst((string) $userLogin['role'])) ?></small>
                             </div>
-                            <form method="POST" action="<?= e($base) ?>logout.php" class="m-0 ms-1 ms-md-2">
-                                <?= csrf_field() ?>
-                                <button type="submit" class="btn btn-sm btn-outline-secondary rounded-pill" aria-label="Keluar">
-                                    <i class="bi bi-box-arrow-right"></i>
-                                </button>
-                            </form>
                         </div>
                     <?php else: ?>
                         <a href="<?= e($base) ?>login.php" class="btn btn-primary btn-sm rounded-pill px-3">
@@ -203,4 +261,25 @@ if ($userLogin) {
                     </div>
                 </div>
             <?php endif; ?>
+        <?php endif; ?>
+
+        <?php if ($userLogin): ?>
+            <div class="modal fade ps-logout-modal" id="modalKeluarPelanggan" tabindex="-1" aria-labelledby="judulModalKeluarPelanggan" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered" style="max-width: 340px;">
+                    <div class="modal-content bg-white text-center px-4 py-4">
+                        <div class="modal-body p-0">
+                            <div class="ps-logout-ikon mb-2">
+                                <i class="bi bi-box-arrow-left" aria-hidden="true"></i>
+                            </div>
+                            <h6 class="fw-bold text-dark mb-1" id="judulModalKeluarPelanggan">Keluar dari akun?</h6>
+                            <p class="text-muted small mb-4">Anda akan keluar dari PS Rental di perangkat ini.</p>
+                            <form method="POST" action="<?= e($base) ?>logout.php" class="d-grid gap-2">
+                                <?= csrf_field() ?>
+                                <button type="submit" class="btn ps-logout-btn-ya">Ya, keluar</button>
+                                <button type="button" class="btn ps-logout-btn-batal" data-bs-dismiss="modal">Batal</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
         <?php endif; ?>

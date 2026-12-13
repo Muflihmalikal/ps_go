@@ -200,6 +200,52 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
         line-height: 1.25;
     }
 
+    .laporan-card-selaras {
+        border-left-width: 4px !important;
+        border-left-style: solid !important;
+    }
+
+    .laporan-card-selaras.tone-hijau {
+        border-left-color: #16a34a !important;
+        background: linear-gradient(180deg, rgba(22, 163, 74, 0.08) 0%, #ffffff 52%) !important;
+    }
+
+    .laporan-card-selaras.tone-kuning {
+        border-left-color: #d97706 !important;
+        background: linear-gradient(180deg, rgba(245, 158, 11, 0.08) 0%, #ffffff 52%) !important;
+    }
+
+    .laporan-card-selaras.tone-merah {
+        border-left-color: #dc2626 !important;
+        background: linear-gradient(180deg, rgba(220, 38, 38, 0.08) 0%, #ffffff 52%) !important;
+    }
+
+    .laporan-card-selaras.tone-biru {
+        border-left-color: #0d6efd !important;
+        background: linear-gradient(180deg, rgba(13, 110, 253, 0.08) 0%, #ffffff 52%) !important;
+    }
+
+    .laporan-metode-card {
+        border-left-width: 4px !important;
+        border-left-style: solid !important;
+        transition: border-color .15s ease, box-shadow .15s ease;
+    }
+
+    .laporan-metode-card.tone-biru {
+        border-left-color: #0d6efd !important;
+        background: linear-gradient(180deg, rgba(13, 110, 253, 0.05) 0%, #ffffff 55%) !important;
+    }
+
+    .laporan-metode-card.tone-info {
+        border-left-color: #0284c7 !important;
+        background: linear-gradient(180deg, rgba(2, 132, 199, 0.06) 0%, #ffffff 55%) !important;
+    }
+
+    .laporan-metode-card.tone-hijau {
+        border-left-color: #16a34a !important;
+        background: linear-gradient(180deg, rgba(22, 163, 74, 0.06) 0%, #ffffff 55%) !important;
+    }
+
     @media (max-width: 575.98px) {
         .laporan-stat-label {
             font-size: 0.66rem;
@@ -212,7 +258,24 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
     }
 
     .laporan-mobile-card {
+        border-left-width: 4px !important;
+        border-left-style: solid !important;
         transition: border-color .15s ease, box-shadow .15s ease;
+    }
+
+    .laporan-mobile-card.tone-hijau {
+        border-left-color: #16a34a !important;
+        background: linear-gradient(180deg, rgba(22, 163, 74, 0.05) 0%, #ffffff 42%) !important;
+    }
+
+    .laporan-mobile-card.tone-kuning {
+        border-left-color: #d97706 !important;
+        background: linear-gradient(180deg, rgba(245, 158, 11, 0.05) 0%, #ffffff 42%) !important;
+    }
+
+    .laporan-mobile-card.tone-merah {
+        border-left-color: #dc2626 !important;
+        background: linear-gradient(180deg, rgba(220, 38, 38, 0.05) 0%, #ffffff 42%) !important;
     }
 </style>
 
@@ -254,7 +317,7 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
 
 <div class="row g-2 g-md-3 mb-4">
     <div class="col-6 col-xl-3">
-        <div class="card card-green border-0 shadow-sm rounded-4 h-100">
+        <div class="card card-green laporan-card-selaras tone-hijau border-0 shadow-sm rounded-4 h-100">
             <div class="card-body p-3 p-md-4 d-flex flex-column justify-content-between">
                 <div>
                     <small class="text-muted fw-bold d-block laporan-stat-label">PENDAPATAN DARI SEWA LUNAS</small>
@@ -265,7 +328,7 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
         </div>
     </div>
     <div class="col-6 col-xl-3">
-        <div class="card card-yellow border-0 shadow-sm rounded-4 h-100">
+        <div class="card card-yellow laporan-card-selaras tone-kuning border-0 shadow-sm rounded-4 h-100">
             <div class="card-body p-3 p-md-4 d-flex flex-column justify-content-between">
                 <div>
                     <small class="text-muted fw-bold d-block laporan-stat-label">PENDAPATAN DENDA LUNAS</small>
@@ -276,7 +339,7 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
         </div>
     </div>
     <div class="col-6 col-xl-3">
-        <div class="card card-pink border-0 shadow-sm rounded-4 h-100">
+        <div class="card card-pink laporan-card-selaras tone-merah border-0 shadow-sm rounded-4 h-100">
             <div class="card-body p-3 p-md-4 d-flex flex-column justify-content-between">
                 <div>
                     <small class="text-muted fw-bold d-block laporan-stat-label">TOTAL PENGELUARAN</small>
@@ -293,7 +356,7 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
         </div>
     </div>
     <div class="col-6 col-xl-3">
-        <div class="card card-blue border-0 shadow-sm rounded-4 h-100">
+        <div class="card card-blue laporan-card-selaras tone-biru border-0 shadow-sm rounded-4 h-100">
             <div class="card-body p-3 p-md-4 d-flex flex-column justify-content-between">
                 <div>
                     <small class="text-muted fw-bold d-block laporan-stat-label">PENDAPATAN BERSIH</small>
@@ -323,22 +386,25 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
                 'icon' => 'bi-bank',
                 'class' => 'text-primary',
                 'bg' => 'bg-primary-subtle',
+                'tone' => 'tone-biru',
             ], [
                 'key' => 'qris',
                 'label' => 'QRIS',
                 'icon' => 'bi-qr-code-scan',
                 'class' => 'text-info-emphasis',
                 'bg' => 'bg-info-subtle',
+                'tone' => 'tone-info',
             ], [
                 'key' => 'cash',
                 'label' => 'Tunai',
                 'icon' => 'bi-cash-stack',
                 'class' => 'text-success',
                 'bg' => 'bg-success-subtle',
+                'tone' => 'tone-hijau',
             ]] as $method): ?>
                 <?php $summary = $incomeByMethod[$method['key']]; ?>
                 <div class="col-12 col-md-4">
-                    <article class="border rounded-4 p-3 h-100">
+                    <article class="laporan-metode-card <?= $method['tone'] ?> border rounded-4 p-3 h-100">
                         <div class="d-flex align-items-center gap-3">
                             <span class="<?= $method['bg'] ?> <?= $method['class'] ?> rounded-circle d-inline-flex align-items-center justify-content-center" style="width:44px;height:44px;">
                                 <i class="bi <?= $method['icon'] ?> fs-5" aria-hidden="true"></i>
@@ -426,7 +492,7 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
                 <?php foreach ($preparedRentals as $item):
                     $rental = $item['raw'];
                 ?>
-                    <article class="laporan-mobile-card sewa-lunas-card border rounded-4 p-3 bg-white shadow-sm"
+                    <article class="laporan-mobile-card tone-hijau sewa-lunas-card border rounded-4 p-3 bg-white shadow-sm"
                         data-metode="<?= admin_escape($item['metodeRaw']) ?>"
                         data-search="<?= admin_escape($item['search']) ?>">
                         <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
@@ -552,7 +618,7 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
                 <?php foreach ($preparedFines as $item):
                     $fine = $item['raw'];
                 ?>
-                    <article class="laporan-mobile-card denda-lunas-card border rounded-4 p-3 bg-white shadow-sm"
+                    <article class="laporan-mobile-card tone-kuning denda-lunas-card border rounded-4 p-3 bg-white shadow-sm"
                         data-search="<?= admin_escape($item['search']) ?>">
                         <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
                             <span class="fw-bold text-primary"><?= admin_escape($fine['id_sewa']) ?></span>
@@ -690,7 +756,7 @@ admin_page_header('Laporan Keuangan', 'reports', $branch, [], $branchId);
                 <?php foreach ($preparedExpenses as $item):
                     $expense = $item['raw'];
                 ?>
-                    <article class="laporan-mobile-card pengeluaran-card border rounded-4 p-3 bg-white shadow-sm"
+                    <article class="laporan-mobile-card tone-merah pengeluaran-card border rounded-4 p-3 bg-white shadow-sm"
                         data-kategori="<?= admin_escape($item['katRaw']) ?>"
                         data-search="<?= admin_escape($item['search']) ?>">
                         <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
