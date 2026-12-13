@@ -185,6 +185,7 @@ psql -U postgres -d ps_go -f database/migrations/005_tarif_denda_tetap.sql
 psql -U postgres -d ps_go -f database/migrations/006_password_reset_tokens.sql
 psql -U postgres -d ps_go -f database/migrations/007_perbaikan_constraint_percobaan.sql
 psql -U postgres -d ps_go -f database/migrations/008_log_serah_terima_nullable.sql
+psql -U postgres -d ps_go -f database/migrations/009_pulihkan_log_serah_terima.sql
 ```
 Untuk database yang sudah memakai skema sebelumnya, jalankan migrasi yang belum diterapkan, termasuk `006_password_reset_tokens.sql` untuk fitur reset password.
 

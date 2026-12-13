@@ -53,27 +53,17 @@ function kode_cocok(string $input, string $idSewa): bool
 
 function catat_serah_terima(PDO $pdo, string $idSewa, int $idOperator, string $jenis, string $kondisi = 'baik', ?string $catatan = null): void
 {
-    try {
-        $pdo->exec('SAVEPOINT log_st');
-        $stmt = $pdo->prepare(
-            'INSERT INTO log_serah_terima (id_sewa, id_operator, jenis_log, foto_bukti, kondisi_unit, catatan)
-             VALUES (:sewa, :op, :jenis, NULL, :kondisi, :catatan)'
-        );
-        $stmt->execute([
-            'sewa'    => $idSewa,
-            'op'      => $idOperator,
-            'jenis'   => $jenis,
-            'kondisi' => $kondisi,
-            'catatan' => $catatan,
-        ]);
-        $pdo->exec('RELEASE SAVEPOINT log_st');
-    } catch (PDOException $e) {
-        error_log('log_serah_terima gagal: ' . $e->getMessage());
-        try {
-            $pdo->exec('ROLLBACK TO SAVEPOINT log_st');
-        } catch (PDOException $e2) {
-        }
-    }
+    $stmt = $pdo->prepare(
+        'INSERT INTO log_serah_terima (id_sewa, id_operator, jenis_log, foto_bukti, kondisi_unit, catatan)
+         VALUES (:sewa, :op, :jenis, NULL, :kondisi, :catatan)'
+    );
+    $stmt->execute([
+        'sewa'    => $idSewa,
+        'op'      => $idOperator,
+        'jenis'   => $jenis,
+        'kondisi' => $kondisi,
+        'catatan' => $catatan,
+    ]);
 }
 
 function catat_audit(PDO $pdo, ?int $idUser, string $aksi, string $idSewa, array $detail): void
@@ -570,7 +560,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $preferState = $condition === 'baik' ? 'tersedia' : $condition;
             sync_unit_status($pdo, $allocatedUnits, $preferState);
-            catat_serah_terima($pdo, $rentalId, (int)$user['id_user'], 'pengembalian', $condition, 'Pengembalian unit (' . $via . ')');
+            $logCondition = $condition === 'maintenance' ? 'maint' : $condition;
+            catat_serah_terima($pdo, $rentalId, (int)$user['id_user'], 'pengembalian', $logCondition, 'Pengembalian unit (' . $via . ')');
 
             if ($lateHours > 0) {
                 $totalDenda = $lateHours * $rateDenda;
