@@ -51,10 +51,13 @@ if (!in_array($status, $validStatus, true)) {
 }
 $cari = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 60);
 
-$galat    = null;
+$perPage = 2;
+$hal     = max(1, (int) ($_GET['hal'] ?? 1));
+
+$galat      = null;
 $cabangList = [];
-$units    = [];
-$cabangId = 0;
+$units      = [];
+$cabangId   = 0;
 
 try {
     $cabangList = $pdo->query(
@@ -134,7 +137,6 @@ foreach ($cabangList as $c) {
     }
 }
 
-// Matriks per cabang x jenis (selalu semua cabang, tidak terpengaruh filter)
 $matriks = [];
 foreach ($cabangList as $c) {
     $matriks[(int) $c['id_cabang']] = ['jenis' => [], 'total' => 0, 'tersedia' => 0, 'perbaikan' => 0];
@@ -149,7 +151,6 @@ foreach ($units as $u) {
     unset($m);
 }
 
-// Saring bertahap: cabang -> jenis -> status -> pencarian (hitungan chip mengikuti tahap sebelumnya)
 $unitCabang = array_values(array_filter($units, fn($u) => !$cabangId || (int) $u['id_cabang'] === $cabangId));
 $hitungJenis = ['all' => count($unitCabang)];
 foreach (array_keys(STOK_JENIS) as $k) {
@@ -160,7 +161,7 @@ $hitungStatus = ['all' => count($unitJenis), 'tersedia' => 0, 'dipesan' => 0, 'd
 foreach ($unitJenis as $u) {
     $hitungStatus[stok_kelompok($u['state'])]++;
 }
-$tampil = array_values(array_filter($unitJenis, function ($u) use ($status, $cari) {
+$filtered = array_values(array_filter($unitJenis, function ($u) use ($status, $cari) {
     if ($status !== 'all' && stok_kelompok($u['state']) !== $status) {
         return false;
     }
@@ -170,14 +171,20 @@ $tampil = array_values(array_filter($unitJenis, function ($u) use ($status, $car
     }
     return true;
 }));
-usort($tampil, function ($a, $b) use ($status) {
+usort($filtered, function ($a, $b) use ($status) {
     if ($status === 'disewa') {
         return [$b['terlambat'], (string) $a['kembali_kini']] <=> [$a['terlambat'], (string) $b['kembali_kini']];
     }
     return [$a['nama_cabang'], $a['urutJenis'], $a['kode_barcode']] <=> [$b['nama_cabang'], $b['urutJenis'], $b['kode_barcode']];
 });
-$terpotong = count($tampil) > 300;
-$tampil = array_slice($tampil, 0, 300);
+
+$totalItems = count($filtered);
+$totalPages = max(1, (int) ceil($totalItems / $perPage));
+if ($hal > $totalPages) {
+    $hal = $totalPages;
+}
+$offset = ($hal - 1) * $perPage;
+$tampil = array_slice($filtered, $offset, $perPage);
 
 // KPI mengikuti filter cabang saja
 $kpi = ['total' => count($unitCabang), 'tersedia' => 0, 'dipesan' => 0, 'disewa' => 0, 'terlambat' => 0, 'maintenance' => 0, 'rusak' => 0];
@@ -186,9 +193,12 @@ foreach ($unitCabang as $u) {
     $kpi['terlambat'] += $u['terlambat'] ? 1 : 0;
 }
 
-$url = function (array $ubah = []) use ($jenis, $status, $cabangId, $cari): string {
-    $q = array_merge(['cabang' => $cabangId, 'jenis' => $jenis, 'status' => $status, 'q' => $cari], $ubah);
-    $q = array_filter($q, fn($v) => $v !== '' && $v !== 0 && $v !== 'all');
+$url = function (array $ubah = []) use ($jenis, $status, $cabangId, $cari, $hal): string {
+    $q = array_merge(['cabang' => $cabangId, 'jenis' => $jenis, 'status' => $status, 'q' => $cari, 'hal' => $hal], $ubah);
+    if (!array_key_exists('hal', $ubah) && count($ubah) > 0) {
+        unset($q['hal']);
+    }
+    $q = array_filter($q, fn($v) => $v !== '' && $v !== 0 && $v !== 'all' && $v !== 1);
     return 'stok-unit.php' . ($q ? '?' . http_build_query($q) : '');
 };
 $fmtTgl = fn(?string $v) => $v ? admin_format_datetime($v) : '-';
@@ -197,11 +207,135 @@ $tglSekarang = (new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta')))-
 admin_page_header('Stok & Status Unit', 'stock', null, [], 0);
 ?>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Mulish:wght@600;700;800&family=Source+Code+Pro:wght@500;600&display=swap">
+<style>
+    .ps-kpi-selaras {
+        text-align: left;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        border-left-width: 4px !important;
+        border-left-style: solid !important;
+        border-radius: 12px;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+    .ps-kpi-selaras.ps-kpi-amber {
+        border-left-color: #d97706 !important;
+        background: linear-gradient(180deg, rgba(245, 158, 11, 0.08) 0%, #ffffff 48%) !important;
+    }
+    .ps-kpi-selaras.ps-kpi-biru {
+        border-left-color: #0d6efd !important;
+        background: linear-gradient(180deg, rgba(13, 110, 253, 0.08) 0%, #ffffff 48%) !important;
+    }
+    .ps-kpi-selaras.ps-kpi-koral {
+        border-left-color: #dc2626 !important;
+        background: linear-gradient(180deg, rgba(220, 38, 38, 0.08) 0%, #ffffff 48%) !important;
+    }
+    .ps-kpi-selaras.ps-kpi-hijau {
+        border-left-color: #16a34a !important;
+        background: linear-gradient(180deg, rgba(22, 163, 74, 0.08) 0%, #ffffff 48%) !important;
+    }
+    .ps-kpi-selaras .ps-kpi-ikon {
+        width: 30px;
+        height: 30px;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        font-size: 0.95rem;
+    }
+    .ps-kpi-selaras.ps-kpi-amber .ps-kpi-ikon {
+        background: rgba(245, 158, 11, 0.16);
+        color: #b45309;
+    }
+    .ps-kpi-selaras.ps-kpi-biru .ps-kpi-ikon {
+        background: rgba(13, 110, 253, 0.14);
+        color: #0d6efd;
+    }
+    .ps-kpi-selaras.ps-kpi-koral .ps-kpi-ikon {
+        background: rgba(220, 38, 38, 0.14);
+        color: #b91c1c;
+    }
+    .ps-kpi-selaras.ps-kpi-hijau .ps-kpi-ikon {
+        background: rgba(22, 163, 74, 0.14);
+        color: #15803d;
+    }
+    .ps-tabel-bersih {
+        background-color: #ffffff;
+    }
+    .ps-tabel-bersih thead th {
+        background-color: #f8f9fa !important;
+        color: #111827 !important;
+        font-size: 0.78rem;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        border-bottom: 1px solid #e9ecef !important;
+        background-image: none !important;
+        box-shadow: none !important;
+    }
+    .ps-tabel-bersih tbody tr,
+    .ps-tabel-bersih tbody th,
+    .ps-tabel-bersih tbody td,
+    .ps-tabel-bersih tfoot th,
+    .ps-tabel-bersih tfoot td {
+        background-color: #ffffff !important;
+        background-image: none !important;
+        box-shadow: none !important;
+    }
+    .ps-tabel-bersih tbody tr:hover th,
+    .ps-tabel-bersih tbody tr:hover td {
+        background-color: #f8f9fa !important;
+    }
+    .ps-tabel-bersih .ps-mono {
+        background: transparent !important;
+        padding: 0 !important;
+    }
+    .ps-pager-group {
+        display: inline-flex;
+        align-items: stretch;
+        border-radius: 6px;
+        overflow: hidden;
+        border: 1px solid #d1d5db;
+        background: #ffffff;
+    }
+    .ps-pager-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 34px;
+        height: 34px;
+        padding: 0 10px;
+        font-size: 0.875rem;
+        font-weight: 500;
+        text-decoration: none;
+        color: #0d6efd;
+        background: #ffffff;
+        border-right: 1px solid #d1d5db;
+        line-height: 1;
+    }
+    .ps-pager-btn:last-child {
+        border-right: none;
+    }
+    .ps-pager-btn:hover:not(.is-disabled):not(.is-active) {
+        background: #f3f4f6;
+        color: #0a58ca;
+    }
+    .ps-pager-btn.is-active {
+        background: #0d6efd;
+        color: #ffffff;
+        font-weight: 600;
+    }
+    .ps-pager-btn.is-disabled {
+        background: #f3f4f6;
+        color: #6b7280;
+        pointer-events: none;
+    }
+</style>
 
 <div class="dash">
     <section class="ps-hero" aria-label="Stok dan status unit">
         <div>
-            <h2>Stok &amp; Status Unit</h2>
+            <h2>Stok & Status Unit</h2>
             <p class="ps-hero-ket">Ketersediaan fisik unit konsol dan TV di <?= $namaCabangDipilih ? admin_escape($namaCabangDipilih) : 'seluruh cabang' ?> · hanya baca, tidak ada tindakan yang bisa dilakukan dari halaman ini</p>
             <div class="ps-hero-meta">
                 <span class="ps-pil"><i class="bi bi-eye" aria-hidden="true"></i> Hanya baca</span>
@@ -225,7 +359,7 @@ admin_page_header('Stok & Status Unit', 'stock', null, [], 0);
                 ['koral', 'bi-tools',              'Perbaikan',     number_format($kpi['maintenance'] + $kpi['rusak'], 0, ',', '.'), $kpi['maintenance'] . ' maintenance · ' . $kpi['rusak'] . ' rusak'],
             ] as [$tone, $ikon, $label, $nilai, $ket]): ?>
                 <div class="col-6 col-xl-3">
-                    <div class="ps-kpi ps-kpi-<?= $tone ?>">
+                    <div class="ps-kpi ps-kpi-selaras ps-kpi-<?= $tone ?>">
                         <div class="ps-kpi-head">
                             <span><?= admin_escape($label) ?></span>
                             <span class="ps-kpi-ikon"><i class="bi <?= $ikon ?>" aria-hidden="true"></i></span>
@@ -268,7 +402,7 @@ admin_page_header('Stok & Status Unit', 'stock', null, [], 0);
                 }
             ?>
                 <div class="ps-tabel-bungkus d-none d-md-block" style="margin-top: 0;">
-                    <table class="ps-tabel ps-tabel-lega">
+                    <table class="ps-tabel ps-tabel-lega ps-tabel-bersih">
                         <thead>
                             <tr>
                                 <th scope="col">Cabang</th>
@@ -369,21 +503,21 @@ admin_page_header('Stok & Status Unit', 'stock', null, [], 0);
             <div class="ps-card-head">
                 <div>
                     <h3 class="ps-card-judul" id="judulDaftar">Daftar Unit Fisik</h3>
-                    <p class="ps-card-ket">Status dihitung dari kondisi unit dan jadwal sewa saat ini<?= $terpotong ? ' · menampilkan 300 unit pertama, persempit dengan filter' : '' ?></p>
+                    <p class="ps-card-ket">Status dihitung dari kondisi unit dan jadwal sewa saat ini · <?= $perPage ?> data per halaman</p>
                 </div>
-                <span class="ps-card-angka"><?= count($tampil) ?> unit</span>
+                <span class="ps-card-angka"><?= $totalItems ?> unit</span>
             </div>
 
             <?php if (!$tampil): ?>
                 <p class="ps-kosong">Tidak ada unit yang cocok dengan filter.</p>
             <?php else: ?>
                 <div class="ps-tabel-bungkus d-none d-md-block" style="margin-top: 0;">
-                    <table class="ps-tabel ps-tabel-lega" id="tabelUnit">
+                    <table class="ps-tabel ps-tabel-lega ps-tabel-bersih" id="tabelUnit">
                         <thead>
                             <tr>
                                 <th scope="col">Unit</th>
                                 <th scope="col">Cabang</th>
-                                <th scope="col">Jenis &amp; Paket</th>
+                                <th scope="col">Jenis & Paket</th>
                                 <th scope="col">Status</th>
                                 <th scope="col">Keterangan</th>
                             </tr>
@@ -460,6 +594,31 @@ admin_page_header('Stok & Status Unit', 'stock', null, [], 0);
                         </article>
                     <?php endforeach; ?>
                 </div>
+
+                <?php if ($totalPages > 1): ?>
+                    <nav class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 pt-3" style="border-top: 1px solid var(--ps-surface-high);" aria-label="Navigasi halaman daftar unit fisik">
+                        <span class="ps-card-ket tnum">
+                            Halaman <?= (int) $hal ?> dari <?= (int) $totalPages ?> · <?= (int) $totalItems ?> unit
+                        </span>
+                        <div class="ps-pager-group tnum" role="group" aria-label="Halaman">
+                            <a href="<?= admin_escape($url(['hal' => max(1, $hal - 1)])) ?>"
+                               class="ps-pager-btn <?= $hal <= 1 ? 'is-disabled' : '' ?>"
+                               <?= $hal <= 1 ? 'aria-disabled="true" tabindex="-1"' : '' ?>
+                               aria-label="Halaman sebelumnya">«</a>
+                            <?php for ($i = 1; $i <= $totalPages; $i++): ?>
+                                <a href="<?= admin_escape($url(['hal' => $i])) ?>"
+                                   class="ps-pager-btn <?= $i === (int) $hal ? 'is-active' : '' ?>"
+                                   <?= $i === (int) $hal ? 'aria-current="page"' : '' ?>>
+                                    <?= $i ?>
+                                </a>
+                            <?php endfor; ?>
+                            <a href="<?= admin_escape($url(['hal' => min($totalPages, $hal + 1)])) ?>"
+                               class="ps-pager-btn <?= $hal >= $totalPages ? 'is-disabled' : '' ?>"
+                               <?= $hal >= $totalPages ? 'aria-disabled="true" tabindex="-1"' : '' ?>
+                               aria-label="Halaman berikutnya">»</a>
+                        </div>
+                    </nav>
+                <?php endif; ?>
             <?php endif; ?>
         </section>
     <?php endif; ?>
@@ -497,7 +656,6 @@ admin_page_header('Stok & Status Unit', 'stock', null, [], 0);
             });
         }
 
-        // Muat ulang otomatis tiap 60 detik, kecuali tab tersembunyi atau sedang mengisi kolom.
         setInterval(function() {
             if (document.visibilityState !== 'visible') return;
             var a = document.activeElement;

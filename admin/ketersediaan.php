@@ -39,6 +39,9 @@ if ($filterStatus !== 'all' && !isset($statusLabel[$filterStatus])) {
     $filterStatus = 'all';
 }
 
+$perPage = 2;
+$hal = max(1, (int) ($_GET['hal'] ?? 1));
+
 $units = [];
 $error = null;
 if ($branchId) {
@@ -103,7 +106,7 @@ foreach ($units as $unit) {
     $counts[$unit['state']]++;
 }
 $totalUnit = count($units);
-$tampil = array_values(array_filter($units, function (array $unit) use ($filterKategori, $filterStatus, $cari): bool {
+$filtered = array_values(array_filter($units, function (array $unit) use ($filterKategori, $filterStatus, $cari): bool {
     if ($filterKategori !== 'all' && $unit['kategori'] !== $filterKategori) {
         return false;
     }
@@ -118,12 +121,24 @@ $tampil = array_values(array_filter($units, function (array $unit) use ($filterK
     }
     return true;
 }));
-$url = function (array $ubah = []) use ($filterKategori, $filterStatus, $cari, $branchId): string {
+
+$totalFiltered = count($filtered);
+$totalPages = max(1, (int) ceil($totalFiltered / $perPage));
+if ($hal > $totalPages) {
+    $hal = $totalPages;
+}
+$offset = ($hal - 1) * $perPage;
+$tampil = array_slice($filtered, $offset, $perPage);
+
+$url = function (array $ubah = []) use ($filterKategori, $filterStatus, $cari, $branchId, $hal): string {
     $query = array_merge(
-        ['branch_id' => $branchId, 'jenis' => $filterKategori, 'status' => $filterStatus, 'q' => $cari],
+        ['branch_id' => $branchId, 'jenis' => $filterKategori, 'status' => $filterStatus, 'q' => $cari, 'hal' => $hal],
         $ubah
     );
-    $query = array_filter($query, fn($value) => $value !== '' && $value !== 'all' && $value !== 0);
+    if (!array_key_exists('hal', $ubah) && count($ubah) > 0) {
+        unset($query['hal']);
+    }
+    $query = array_filter($query, fn($value) => $value !== '' && $value !== 'all' && $value !== 0 && $value !== 1);
     return 'ketersediaan.php' . ($query ? '?' . http_build_query($query) : '');
 };
 $diperbarui = (new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta')))->format('d M Y H:i') . ' WIB';
@@ -131,6 +146,100 @@ $diperbarui = (new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta')))->
 admin_page_header('Ketersediaan Unit', 'availability', $branch, $branches, $branchId);
 ?>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Mulish:wght@600;700;800&family=Source+Code+Pro:wght@500;600&display=swap">
+<style>
+    .ps-kpi-selaras {
+        text-align: left;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        border-left-width: 4px !important;
+        border-left-style: solid !important;
+        border-radius: 12px;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+    .ps-kpi-selaras.ps-kpi-amber {
+        border-left-color: #d97706 !important;
+        background: linear-gradient(180deg, rgba(245, 158, 11, 0.08) 0%, #ffffff 48%) !important;
+    }
+    .ps-kpi-selaras.ps-kpi-biru {
+        border-left-color: #0d6efd !important;
+        background: linear-gradient(180deg, rgba(13, 110, 253, 0.08) 0%, #ffffff 48%) !important;
+    }
+    .ps-kpi-selaras.ps-kpi-koral {
+        border-left-color: #dc2626 !important;
+        background: linear-gradient(180deg, rgba(220, 38, 38, 0.08) 0%, #ffffff 48%) !important;
+    }
+    .ps-kpi-selaras.ps-kpi-hijau {
+        border-left-color: #16a34a !important;
+        background: linear-gradient(180deg, rgba(22, 163, 74, 0.08) 0%, #ffffff 48%) !important;
+    }
+    .ps-kpi-selaras .ps-kpi-ikon {
+        width: 30px;
+        height: 30px;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        font-size: 0.95rem;
+    }
+    .ps-kpi-selaras.ps-kpi-amber .ps-kpi-ikon {
+        background: rgba(245, 158, 11, 0.16);
+        color: #b45309;
+    }
+    .ps-kpi-selaras.ps-kpi-biru .ps-kpi-ikon {
+        background: rgba(13, 110, 253, 0.14);
+        color: #0d6efd;
+    }
+    .ps-kpi-selaras.ps-kpi-koral .ps-kpi-ikon {
+        background: rgba(220, 38, 38, 0.14);
+        color: #b91c1c;
+    }
+    .ps-kpi-selaras.ps-kpi-hijau .ps-kpi-ikon {
+        background: rgba(22, 163, 74, 0.14);
+        color: #15803d;
+    }
+    .ps-pager-group {
+        display: inline-flex;
+        align-items: stretch;
+        border-radius: 6px;
+        overflow: hidden;
+        border: 1px solid #d1d5db;
+        background: #ffffff;
+    }
+    .ps-pager-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 34px;
+        height: 34px;
+        padding: 0 10px;
+        font-size: 0.875rem;
+        font-weight: 500;
+        text-decoration: none;
+        color: #0d6efd;
+        background: #ffffff;
+        border-right: 1px solid #d1d5db;
+        line-height: 1;
+    }
+    .ps-pager-btn:last-child {
+        border-right: none;
+    }
+    .ps-pager-btn:hover:not(.is-disabled):not(.is-active) {
+        background: #f3f4f6;
+        color: #0a58ca;
+    }
+    .ps-pager-btn.is-active {
+        background: #0d6efd;
+        color: #ffffff;
+        font-weight: 600;
+    }
+    .ps-pager-btn.is-disabled {
+        background: #f3f4f6;
+        color: #6b7280;
+        pointer-events: none;
+    }
+</style>
 
 <div class="dash">
     <section class="ps-hero" aria-label="Ketersediaan unit cabang">
@@ -158,7 +267,7 @@ admin_page_header('Ketersediaan Unit', 'availability', $branch, $branches, $bran
                 ['koral', 'bi-tools', 'Terlambat / Perbaikan', $counts['terlambat'] + $counts['maintenance'] + $counts['rusak']],
             ] as [$tone, $icon, $label, $count]): ?>
                 <div class="col-6 col-xl-3">
-                    <div class="ps-kpi ps-kpi-<?= $tone ?>">
+                    <div class="ps-kpi ps-kpi-selaras ps-kpi-<?= $tone ?>">
                         <div class="ps-kpi-head">
                             <span><?= admin_escape($label) ?></span>
                             <span class="ps-kpi-ikon"><i class="bi <?= $icon ?>" aria-hidden="true"></i></span>
@@ -174,8 +283,9 @@ admin_page_header('Ketersediaan Unit', 'availability', $branch, $branches, $bran
             <div class="ps-card-head">
                 <div>
                     <h3 class="ps-card-judul" id="judulDaftarUnit">Status Unit</h3>
-                    <p class="ps-card-ket"><?= number_format(count($tampil), 0, ',', '.') ?> unit ditampilkan · tidak ada tindakan perubahan stok</p>
+                    <p class="ps-card-ket"><?= number_format($totalFiltered, 0, ',', '.') ?> unit cocok · <?= $perPage ?> unit per halaman · tidak ada tindakan perubahan stok</p>
                 </div>
+                <span class="ps-card-angka"><?= number_format($totalFiltered, 0, ',', '.') ?> unit</span>
             </div>
             <form method="get" class="row g-2 mb-3">
                 <input type="hidden" name="branch_id" value="<?= $branchId ?>">
@@ -209,7 +319,7 @@ admin_page_header('Ketersediaan Unit', 'availability', $branch, $branches, $bran
             <?php if (!$tampil): ?>
                 <p class="ps-kosong">Tidak ada unit yang cocok dengan filter ini.</p>
             <?php else: ?>
-                <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+                <div class="row row-cols-1 row-cols-md-2 g-3">
                     <?php foreach ($tampil as $unit): ?>
                         <?php
                         $labelState = $unit['state'] === 'disewa' && in_array($unit['status_kini'], ['siap', 'diantar', 'sampai'], true)
@@ -252,6 +362,31 @@ admin_page_header('Ketersediaan Unit', 'availability', $branch, $branches, $bran
                         </article>
                     <?php endforeach; ?>
                 </div>
+
+                <?php if ($totalPages > 1): ?>
+                    <nav class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 pt-3" style="border-top: 1px solid var(--ps-surface-high);" aria-label="Navigasi halaman status unit">
+                        <span class="ps-card-ket tnum">
+                            Halaman <?= (int) $hal ?> dari <?= (int) $totalPages ?> · <?= (int) $totalFiltered ?> unit
+                        </span>
+                        <div class="ps-pager-group tnum" role="group" aria-label="Halaman">
+                            <a href="<?= admin_escape($url(['hal' => max(1, $hal - 1)])) ?>"
+                               class="ps-pager-btn <?= $hal <= 1 ? 'is-disabled' : '' ?>"
+                               <?= $hal <= 1 ? 'aria-disabled="true" tabindex="-1"' : '' ?>
+                               aria-label="Halaman sebelumnya">«</a>
+                            <?php for ($i = 1; $i <= $totalPages; $i++): ?>
+                                <a href="<?= admin_escape($url(['hal' => $i])) ?>"
+                                   class="ps-pager-btn <?= $i === (int) $hal ? 'is-active' : '' ?>"
+                                   <?= $i === (int) $hal ? 'aria-current="page"' : '' ?>>
+                                    <?= $i ?>
+                                </a>
+                            <?php endfor; ?>
+                            <a href="<?= admin_escape($url(['hal' => min($totalPages, $hal + 1)])) ?>"
+                               class="ps-pager-btn <?= $hal >= $totalPages ? 'is-disabled' : '' ?>"
+                               <?= $hal >= $totalPages ? 'aria-disabled="true" tabindex="-1"' : '' ?>
+                               aria-label="Halaman berikutnya">»</a>
+                        </div>
+                    </nav>
+                <?php endif; ?>
             <?php endif; ?>
         </section>
     <?php endif; ?>
