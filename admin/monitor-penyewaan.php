@@ -73,7 +73,6 @@ $totalPages = 1;
 $cabangId   = 0;
 
 try {
-    // Ringkasan per cabang (semua cabang aktif, plus cabang nonaktif yang masih punya transaksi aktif)
     $ringkasan = $pdo->query(
         "SELECT c.id_cabang, c.nama_cabang, c.is_active,
                 COUNT(s.id_sewa) AS aktif,
@@ -169,7 +168,6 @@ try {
     $galat = 'Data transaksi belum bisa dimuat. Coba muat ulang halaman.';
 }
 
-// Total (mengikuti filter cabang; tidak mengikuti filter status/pencarian)
 $tot = ['aktif' => 0, 'menunggu' => 0, 'proses' => 0, 'berjalan' => 0, 'terlambat' => 0, 'nilai' => 0.0];
 foreach ($ringkasan as $c) {
     if ($cabangId && (int) $c['id_cabang'] !== $cabangId) {

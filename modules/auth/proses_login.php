@@ -9,7 +9,6 @@ const LOGIN_MAKS_PER_EMAIL    = 30;    // gagal per email dari semua IP
 const LOGIN_JENDELA_DETIK     = 900;   // 15 menit
 const LOGIN_MAKS_PANJANG_PASS = 1024;
 
-/** Simpan pesan + email lama ke sesi, kembali ke halaman login. */
 function login_kembali(string $pesan, string $email, bool $tampilkanReset = false): void
 {
     $_SESSION['error']     = $pesan;

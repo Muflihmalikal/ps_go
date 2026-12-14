@@ -446,7 +446,6 @@ admin_page_header('Cabang & Pembayaran', 'branches', null, [], 0);
 
                     <div class="card-body p-3 p-md-4 bg-light bg-opacity-50">
                         <div class="row g-4">
-                            <!-- KOLOM REKENING TRANSFER BANK -->
                             <div class="col-lg-7">
                                 <div class="bg-white border rounded-4 p-3 h-100">
                                     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
@@ -527,7 +526,6 @@ admin_page_header('Cabang & Pembayaran', 'branches', null, [], 0);
                                 </div>
                             </div>
 
-                            <!-- KOLOM QRIS CABANG -->
                             <div class="col-lg-5">
                                 <div class="bg-white border rounded-4 p-3 h-100 d-flex flex-column justify-content-between">
                                     <div>
@@ -604,7 +602,6 @@ admin_page_header('Cabang & Pembayaran', 'branches', null, [], 0);
     </div>
 <?php endif; ?>
 
-<!-- MODAL TAMBAH CABANG -->
 <div class="modal fade" id="modalTambahCabang" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <form method="post" action="<?= admin_escape($returnUrl) ?>" class="modal-content rounded-4 border-0">
@@ -646,7 +643,6 @@ admin_page_header('Cabang & Pembayaran', 'branches', null, [], 0);
     </div>
 </div>
 
-<!-- MODAL EDIT CABANG -->
 <div class="modal fade" id="modalEditCabang" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <form method="post" action="<?= admin_escape($returnUrl) ?>" class="modal-content rounded-4 border-0">
@@ -689,7 +685,6 @@ admin_page_header('Cabang & Pembayaran', 'branches', null, [], 0);
     </div>
 </div>
 
-<!-- MODAL TAMBAH / EDIT REKENING TRANSFER -->
 <div class="modal fade" id="modalRekening" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <form method="post" action="<?= admin_escape($returnUrl) ?>" class="modal-content rounded-4 border-0">
@@ -726,7 +721,6 @@ admin_page_header('Cabang & Pembayaran', 'branches', null, [], 0);
     </div>
 </div>
 
-<!-- MODAL UPLOAD / GANTI QRIS -->
 <div class="modal fade" id="modalUploadQris" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <form method="post" action="<?= admin_escape($returnUrl) ?>" enctype="multipart/form-data" class="modal-content rounded-4 border-0">

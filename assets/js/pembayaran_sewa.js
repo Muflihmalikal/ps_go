@@ -67,7 +67,6 @@
         setTimeout(() => (tombol.innerHTML = awal), 1500);
     });
 
-    /* ---------- Gambar QRIS ---------- */
     const imgQris = $('imgQris');
     if (imgQris) {
         const gagal = () => {

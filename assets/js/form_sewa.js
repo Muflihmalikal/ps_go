@@ -54,14 +54,12 @@
     function langkah() { return tipe() === 'jam' ? 12 : 1; }
     function maksDurasi() { return tipe() === 'jam' ? MAKS_JAM : Math.floor(MAKS_JAM / 24); }
 
-    // Sama dengan sewa_hitung_biaya() di server.
     function hitungBiaya(jenis, durasi, h12, h24) {
         if (jenis === 'harian') return h24 * durasi;
         var blok = Math.floor(durasi / 12);
         return Math.floor(blok / 2) * h24 + (blok % 2) * h12;
     }
 
-    // Durasi yang sah dari isi kolom (belum menulis balik ke kolom).
     function durasiSah() {
         var n = parseInt(el.durasi.value.replace(/\D/g, ''), 10);
         if (!isFinite(n) || n < 1) n = langkah();
@@ -69,7 +67,6 @@
         return Math.min(n, maksDurasi());
     }
 
-    // Waktu "dinding" dari datetime-local sebagai ms UTC, supaya tidak terpengaruh zona browser.
     function parseMulai() {
         var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(el.mulai.value);
         if (!m) return null;
@@ -89,7 +86,6 @@
         var jamTotal = jenis === 'jam' ? n : n * 24;
         var ms = parseMulai();
 
-        // Jumat-Minggu = weekend (sama dengan server: format 'N' >= 5).
         var kodeTarif = TARIF_AWAL;
         if (ms !== null) {
             var hari = new Date(ms).getUTCDay();
@@ -121,7 +117,6 @@
         el.sumTotal.textContent = rp(biaya + ongkir);
     }
 
-    /* ---------------- Durasi & tipe sewa ---------------- */
     el.durasi.addEventListener('input', function () {
         el.durasi.value = el.durasi.value.replace(/\D/g, '');
         render(false);
@@ -156,12 +151,10 @@
     el.mulai.addEventListener('input', function () { render(true); });
     el.mulai.addEventListener('change', function () { render(true); });
 
-    /* ---------------- Metode penerimaan ---------------- */
     function aturMetode() {
         var antar = el.metode.value === 'antar';
         el.boxAmbil.classList.toggle('d-none', antar);
         el.boxAntar.classList.toggle('d-none', !antar);
-        // Kontrol yang dinonaktifkan tidak ikut terkirim dan tidak ikut divalidasi browser.
         el.boxAntar.querySelectorAll('input, textarea').forEach(function (i) { i.disabled = !antar; });
         render(false);
     }
@@ -170,9 +163,7 @@
         r.addEventListener('change', function () { render(false); });
     });
 
-    /* ---------------- Kirim form ---------------- */
-    var disabledAwal = el.submit.disabled;   // tombol mati sejak awal bila paket belum siap dipesan
-    var teksTombol = el.submit.innerHTML;
+    var disabledAwal = el.submit.disabled;   
     var terkirim = false;
 
     form.addEventListener('submit', function (ev) {
@@ -184,7 +175,6 @@
         el.submit.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Memproses...';
     });
 
-    // Tombol Kembali di browser memuat halaman dari cache: pulihkan tombol.
     window.addEventListener('pageshow', function (ev) {
         if (!ev.persisted) return;
         terkirim = false;

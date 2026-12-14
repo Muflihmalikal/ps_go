@@ -375,7 +375,6 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
         </section>
     </div>
 
-    <!-- KOLOM KANAN: STATISTIK PELANGGAN -->
     <div class="col-12 col-xl-6">
         <section class="card border-0 shadow-sm rounded-4 h-100">
             <div class="card-body p-3 p-md-4 d-flex flex-column">
@@ -474,7 +473,6 @@ admin_page_header('Pelanggan', 'customers', $branch, $branches, $branchId);
                         </div>
                     </div>
 
-                    <!-- TAMPILAN DESKTOP / TABLET: TABEL -->
                     <div class="table-responsive d-none d-md-block">
                         <table class="table table-hover pelanggan-table mb-0" id="tabelPelanggan">
                             <thead>
