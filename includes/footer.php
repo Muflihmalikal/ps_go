@@ -1,3 +1,29 @@
+<?php
+if (!isset($base)) {
+    $base = '';
+}
+$userLogin = $userLogin ?? (function_exists('current_user') ? current_user() : null);
+?>
+<?php if ($userLogin): ?>
+    <div class="modal fade ps-logout-modal" id="modalKeluarPelanggan" tabindex="-1" aria-labelledby="judulModalKeluarPelanggan" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" style="max-width: 340px;">
+            <div class="modal-content bg-white text-center px-4 py-4">
+                <div class="modal-body p-0">
+                    <div class="ps-logout-ikon mb-2">
+                        <i class="bi bi-box-arrow-left" aria-hidden="true"></i>
+                    </div>
+                    <h6 class="fw-bold text-dark mb-1" id="judulModalKeluarPelanggan">Keluar dari akun?</h6>
+                    <p class="text-muted small mb-4">Anda akan keluar dari PS Rental di perangkat ini.</p>
+                    <form method="POST" action="<?= e($base) ?>logout.php" class="d-grid gap-2">
+                        <?= csrf_field() ?>
+                        <button type="submit" class="btn ps-logout-btn-ya">Ya, keluar</button>
+                        <button type="button" class="btn ps-logout-btn-batal" data-bs-dismiss="modal">Batal</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+<?php endif; ?>
 </main>
 
 <?php

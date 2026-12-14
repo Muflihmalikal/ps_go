@@ -39,7 +39,8 @@ if ($filterStatus !== 'all' && !isset($statusLabel[$filterStatus])) {
     $filterStatus = 'all';
 }
 
-$perPage = 2;
+$desktopPerPage = 5;
+$mobilePerPage  = 2;
 $hal = max(1, (int) ($_GET['hal'] ?? 1));
 
 $units = [];
@@ -123,12 +124,12 @@ $filtered = array_values(array_filter($units, function (array $unit) use ($filte
 }));
 
 $totalFiltered = count($filtered);
-$totalPages = max(1, (int) ceil($totalFiltered / $perPage));
-if ($hal > $totalPages) {
-    $hal = $totalPages;
+$totalPagesDesktop = max(1, (int) ceil($totalFiltered / $desktopPerPage));
+$totalPagesMobile  = max(1, (int) ceil($totalFiltered / $mobilePerPage));
+$maxPages = max($totalPagesDesktop, $totalPagesMobile);
+if ($hal > $maxPages) {
+    $hal = $maxPages;
 }
-$offset = ($hal - 1) * $perPage;
-$tampil = array_slice($filtered, $offset, $perPage);
 
 $url = function (array $ubah = []) use ($filterKategori, $filterStatus, $cari, $branchId, $hal): string {
     $query = array_merge(
@@ -198,6 +199,28 @@ admin_page_header('Ketersediaan Unit', 'availability', $branch, $branches, $bran
     .ps-kpi-selaras.ps-kpi-hijau .ps-kpi-ikon {
         background: rgba(22, 163, 74, 0.14);
         color: #15803d;
+    }
+    .ps-tabel-bersih {
+        background-color: #ffffff;
+    }
+    .ps-tabel-bersih thead th {
+        background-color: #f8f9fa !important;
+        color: #111827 !important;
+        font-size: 0.78rem;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        border-bottom: 1px solid #e9ecef !important;
+        background-image: none !important;
+        box-shadow: none !important;
+    }
+    .ps-tabel-bersih tbody tr,
+    .ps-tabel-bersih tbody td {
+        background-color: #ffffff !important;
+        background-image: none !important;
+        box-shadow: none !important;
+    }
+    .ps-tabel-bersih tbody tr:hover td {
+        background-color: #f8f9fa !important;
     }
     .ps-pager-group {
         display: inline-flex;
@@ -283,7 +306,12 @@ admin_page_header('Ketersediaan Unit', 'availability', $branch, $branches, $bran
             <div class="ps-card-head">
                 <div>
                     <h3 class="ps-card-judul" id="judulDaftarUnit">Status Unit</h3>
-                    <p class="ps-card-ket"><?= number_format($totalFiltered, 0, ',', '.') ?> unit cocok · <?= $perPage ?> unit per halaman · tidak ada tindakan perubahan stok</p>
+                    <p class="ps-card-ket">
+                        <?= number_format($totalFiltered, 0, ',', '.') ?> unit cocok ·
+                        <span class="d-none d-md-inline"><?= $desktopPerPage ?> unit per halaman</span>
+                        <span class="d-md-none"><?= $mobilePerPage ?> unit per halaman</span>
+                        · tidak ada tindakan perubahan stok
+                    </p>
                 </div>
                 <span class="ps-card-angka"><?= number_format($totalFiltered, 0, ',', '.') ?> unit</span>
             </div>
@@ -316,11 +344,83 @@ admin_page_header('Ketersediaan Unit', 'availability', $branch, $branches, $bran
                 </div>
             </form>
 
-            <?php if (!$tampil): ?>
+            <?php if (!$filtered): ?>
                 <p class="ps-kosong">Tidak ada unit yang cocok dengan filter ini.</p>
-            <?php else: ?>
-                <div class="row row-cols-1 row-cols-md-2 g-3">
-                    <?php foreach ($tampil as $unit): ?>
+            <?php else:
+                $halDesktop = min($hal, $totalPagesDesktop);
+                $halMobile  = min($hal, $totalPagesMobile);
+                $tampilDesktop = array_slice($filtered, ($halDesktop - 1) * $desktopPerPage, $desktopPerPage);
+                $tampilMobile  = array_slice($filtered, ($halMobile - 1) * $mobilePerPage, $mobilePerPage);
+            ?>
+                <!-- DESKTOP: TABEL (5 per halaman) -->
+                <div class="ps-tabel-bungkus d-none d-md-block" style="margin-top: 0;">
+                    <table class="ps-tabel ps-tabel-lega ps-tabel-bersih">
+                        <thead>
+                            <tr>
+                                <th scope="col">Unit / Ruang</th>
+                                <th scope="col">Jenis</th>
+                                <th scope="col">Barcode</th>
+                                <th scope="col">Paket</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">Jadwal</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($tampilDesktop as $unit): ?>
+                                <?php
+                                $labelState = $unit['state'] === 'disewa' && in_array($unit['status_kini'], ['siap', 'diantar', 'sampai'], true)
+                                    ? 'Siap Diserahkan'
+                                    : $statusLabel[$unit['state']];
+                                ?>
+                                <tr>
+                                    <td><strong><?= admin_escape($unit['nama_unit_ruang']) ?></strong></td>
+                                    <td><span class="badge text-bg-light border"><?= admin_escape($kategoriLabel[$unit['kategori']] ?? strtoupper($unit['kategori'])) ?></span></td>
+                                    <td><code><?= admin_escape($unit['kode_barcode']) ?></code></td>
+                                    <td><?= admin_escape($unit['nama_paket']) ?></td>
+                                    <td><span class="badge bg-<?= $statusTone[$unit['state']] ?>-subtle text-<?= $statusTone[$unit['state']] ?>-emphasis rounded-pill"><?= admin_escape($labelState) ?></span></td>
+                                    <td class="tnum small">
+                                        <?php if ($unit['sewa_kini'] !== null): ?>
+                                            Kembali: <?= admin_escape(admin_format_datetime($unit['kembali_kini'])) ?>
+                                        <?php elseif ($unit['sewa_berikut'] !== null): ?>
+                                            Berikutnya: <?= admin_escape(admin_format_datetime($unit['mulai_berikut'])) ?>
+                                        <?php else: ?>
+                                            <span class="text-muted">-</span>
+                                        <?php endif; ?>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+
+                <?php if ($totalPagesDesktop > 1): ?>
+                    <nav class="d-none d-md-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 pt-3" style="border-top: 1px solid var(--ps-surface-high);" aria-label="Navigasi halaman status unit desktop">
+                        <span class="ps-card-ket tnum">
+                            Halaman <?= (int) $halDesktop ?> dari <?= (int) $totalPagesDesktop ?> · <?= (int) $totalFiltered ?> unit
+                        </span>
+                        <div class="ps-pager-group tnum" role="group" aria-label="Halaman">
+                            <a href="<?= admin_escape($url(['hal' => max(1, $halDesktop - 1)])) ?>"
+                               class="ps-pager-btn <?= $halDesktop <= 1 ? 'is-disabled' : '' ?>"
+                               <?= $halDesktop <= 1 ? 'aria-disabled="true" tabindex="-1"' : '' ?>
+                               aria-label="Halaman sebelumnya">«</a>
+                            <?php for ($i = 1; $i <= $totalPagesDesktop; $i++): ?>
+                                <a href="<?= admin_escape($url(['hal' => $i])) ?>"
+                                   class="ps-pager-btn <?= $i === (int) $halDesktop ? 'is-active' : '' ?>"
+                                   <?= $i === (int) $halDesktop ? 'aria-current="page"' : '' ?>>
+                                    <?= $i ?>
+                                </a>
+                            <?php endfor; ?>
+                            <a href="<?= admin_escape($url(['hal' => min($totalPagesDesktop, $halDesktop + 1)])) ?>"
+                               class="ps-pager-btn <?= $halDesktop >= $totalPagesDesktop ? 'is-disabled' : '' ?>"
+                               <?= $halDesktop >= $totalPagesDesktop ? 'aria-disabled="true" tabindex="-1"' : '' ?>
+                               aria-label="Halaman berikutnya">»</a>
+                        </div>
+                    </nav>
+                <?php endif; ?>
+
+                <!-- MOBILE: CARD (2 per halaman) -->
+                <div class="d-md-none row row-cols-1 g-3">
+                    <?php foreach ($tampilMobile as $unit): ?>
                         <?php
                         $labelState = $unit['state'] === 'disewa' && in_array($unit['status_kini'], ['siap', 'diantar', 'sampai'], true)
                             ? 'Siap Diserahkan'
@@ -363,26 +463,26 @@ admin_page_header('Ketersediaan Unit', 'availability', $branch, $branches, $bran
                     <?php endforeach; ?>
                 </div>
 
-                <?php if ($totalPages > 1): ?>
-                    <nav class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 pt-3" style="border-top: 1px solid var(--ps-surface-high);" aria-label="Navigasi halaman status unit">
+                <?php if ($totalPagesMobile > 1): ?>
+                    <nav class="d-flex d-md-none flex-wrap justify-content-between align-items-center gap-2 mt-3 pt-3" style="border-top: 1px solid var(--ps-surface-high);" aria-label="Navigasi halaman status unit mobile">
                         <span class="ps-card-ket tnum">
-                            Halaman <?= (int) $hal ?> dari <?= (int) $totalPages ?> · <?= (int) $totalFiltered ?> unit
+                            Halaman <?= (int) $halMobile ?> dari <?= (int) $totalPagesMobile ?> · <?= (int) $totalFiltered ?> unit
                         </span>
                         <div class="ps-pager-group tnum" role="group" aria-label="Halaman">
-                            <a href="<?= admin_escape($url(['hal' => max(1, $hal - 1)])) ?>"
-                               class="ps-pager-btn <?= $hal <= 1 ? 'is-disabled' : '' ?>"
-                               <?= $hal <= 1 ? 'aria-disabled="true" tabindex="-1"' : '' ?>
+                            <a href="<?= admin_escape($url(['hal' => max(1, $halMobile - 1)])) ?>"
+                               class="ps-pager-btn <?= $halMobile <= 1 ? 'is-disabled' : '' ?>"
+                               <?= $halMobile <= 1 ? 'aria-disabled="true" tabindex="-1"' : '' ?>
                                aria-label="Halaman sebelumnya">«</a>
-                            <?php for ($i = 1; $i <= $totalPages; $i++): ?>
+                            <?php for ($i = 1; $i <= $totalPagesMobile; $i++): ?>
                                 <a href="<?= admin_escape($url(['hal' => $i])) ?>"
-                                   class="ps-pager-btn <?= $i === (int) $hal ? 'is-active' : '' ?>"
-                                   <?= $i === (int) $hal ? 'aria-current="page"' : '' ?>>
+                                   class="ps-pager-btn <?= $i === (int) $halMobile ? 'is-active' : '' ?>"
+                                   <?= $i === (int) $halMobile ? 'aria-current="page"' : '' ?>>
                                     <?= $i ?>
                                 </a>
                             <?php endfor; ?>
-                            <a href="<?= admin_escape($url(['hal' => min($totalPages, $hal + 1)])) ?>"
-                               class="ps-pager-btn <?= $hal >= $totalPages ? 'is-disabled' : '' ?>"
-                               <?= $hal >= $totalPages ? 'aria-disabled="true" tabindex="-1"' : '' ?>
+                            <a href="<?= admin_escape($url(['hal' => min($totalPagesMobile, $halMobile + 1)])) ?>"
+                               class="ps-pager-btn <?= $halMobile >= $totalPagesMobile ? 'is-disabled' : '' ?>"
+                               <?= $halMobile >= $totalPagesMobile ? 'aria-disabled="true" tabindex="-1"' : '' ?>
                                aria-label="Halaman berikutnya">»</a>
                         </div>
                     </nav>

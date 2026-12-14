@@ -111,24 +111,6 @@ function admin_unit_has_open_rental(PDO $pdo, $unitId, $exceptRentalId)
     return (bool)$statement->fetchColumn();
 }
 
-/**
- * Susunan menu sidebar panel staf, satu daftar per role.
- *
- * $m(teks, ikon, file, aktif, cabang, query)
- *   teks   : nama menu
- *   ikon   : kelas Bootstrap Icons
- *   file   : halaman tujuan (satu folder dengan _common.php). Kalau file-nya belum ada,
- *            menu tampil redup dan tidak bisa diklik, lalu otomatis jadi tautan
- *            begitu file-nya dibuat.
- *   aktif  : nilai $active (argumen admin_page_header) yang menandai menu ini sedang dibuka;
- *            boleh satu nilai atau array
- *   cabang : true (bawaan) bila tautannya membawa ?branch_id=
- *   query  : parameter tambahan pada tautan
- * $g(label, ...menu) : satu grup; label null = grup tanpa judul
- *
- * Beberapa role boleh menunjuk file yang sama dengan nama menu berbeda. Pembatasan
- * isi per role tetap harus dicek di dalam halamannya (require_role / filter query).
- */
 function admin_menu($role)
 {
     $m = fn($teks, $ikon, $file, $aktif, $cabang = true, $query = []) => [
@@ -152,8 +134,7 @@ function admin_menu($role)
             ),
             $g(
                 'Keuangan',
-                $m('Laporan Keuangan', 'bi-graph-up', 'laporan.php', 'reports'),
-                $m('Daftar Tunggakan', 'bi-exclamation-circle', 'tunggakan.php', 'arrears')
+                $m('Laporan Keuangan', 'bi-graph-up', 'laporan.php', 'reports')
             ),
             $g(
                 'Kontrol & Akses',
@@ -166,8 +147,7 @@ function admin_menu($role)
             $g(null, $m('Dashboard Cabang', 'bi-speedometer2', 'index.php', 'dashboard')),
             $g(
                 'Transaksi',
-                $m('Penyewaan & Transaksi', 'bi-card-list', 'penyewaan.php', 'rentals'),
-                $m('Tunggakan Denda', 'bi-exclamation-circle', 'tunggakan.php', 'arrears')
+                $m('Penyewaan & Transaksi', 'bi-card-list', 'penyewaan.php', 'rentals')
             ),
             $g(
                 'Aset Cabang',
@@ -186,8 +166,7 @@ function admin_menu($role)
             $g(
                 'Layanan Sewa',
                 $m('Penyewaan & Kasir', 'bi-cash-coin', 'penyewaan.php', 'rentals'),
-                $m('Scan Barcode / QR', 'bi-upc-scan', 'penyewaan.php', 'scanner', true, ['open_scanner' => '1']),
-                $m('Denda Belum Lunas', 'bi-exclamation-circle', 'tunggakan.php', 'arrears')
+                $m('Scan Barcode / QR', 'bi-upc-scan', 'penyewaan.php', 'scanner', true, ['open_scanner' => '1'])
             ),
             $g(
                 'Informasi',
@@ -208,76 +187,70 @@ function admin_sidebar_menu($role, $active, $branchQuery)
             continue;
         }
 ?>
-                <li>
-                    <?php if ($grup['label'] !== null): ?>
-                        <span class="sidebar-label"><?= admin_escape($grup['label']) ?></span>
-                    <?php endif; ?>
-                    <ul class="nav nav-pills flex-column gap-1">
-                        <?php foreach ($items as $m):
-                            $sedangAktif = in_array($active, $m['aktif'], true);
-                            $adaHalaman  = is_file(__DIR__ . '/' . $m['file']);
-                            $href = $m['file'] . (!empty($m['cabang']) ? $branchQuery : '');
-                            if ($m['query']) {
-                                $href .= (strpos($href, '?') === false ? '?' : '&') . http_build_query($m['query']);
-                            }
-                        ?>
-                            <li>
-                                <?php if ($adaHalaman): ?>
-                                    <a href="<?= admin_escape($href) ?>"
-                                        class="nav-link text-white d-flex align-items-center <?= $sedangAktif ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"
-                                        <?= $sedangAktif ? 'aria-current="page"' : '' ?>>
-                                        <i class="bi <?= admin_escape($m['ikon']) ?> me-3" aria-hidden="true"></i> <?= admin_escape($m['teks']) ?>
-                                    </a>
-                                <?php else: ?>
-                                    <span class="nav-link nav-link-belum text-white d-flex align-items-center" aria-disabled="true" title="Halaman belum dibuat">
-                                        <i class="bi <?= admin_escape($m['ikon']) ?> me-3" aria-hidden="true"></i> <?= admin_escape($m['teks']) ?>
-                                        <span class="visually-hidden">(belum tersedia)</span>
-                                    </span>
-                                <?php endif; ?>
-                            </li>
-                        <?php endforeach; ?>
-                    </ul>
-                </li>
-        <?php
+        <li>
+            <?php if ($grup['label'] !== null): ?>
+                <span class="sidebar-label"><?= admin_escape($grup['label']) ?></span>
+            <?php endif; ?>
+            <ul class="nav nav-pills flex-column gap-1">
+                <?php foreach ($items as $m):
+                    $sedangAktif = in_array($active, $m['aktif'], true);
+                    $adaHalaman  = is_file(__DIR__ . '/' . $m['file']);
+                    $href = $m['file'] . (!empty($m['cabang']) ? $branchQuery : '');
+                    if ($m['query']) {
+                        $href .= (strpos($href, '?') === false ? '?' : '&') . http_build_query($m['query']);
+                    }
+                ?>
+                    <li>
+                        <?php if ($adaHalaman): ?>
+                            <a href="<?= admin_escape($href) ?>"
+                                class="nav-link text-white d-flex align-items-center <?= $sedangAktif ? 'active shadow-sm nav-active-blue' : 'opacity-75' ?>"
+                                <?= $sedangAktif ? 'aria-current="page"' : '' ?>>
+                                <i class="bi <?= admin_escape($m['ikon']) ?> me-3" aria-hidden="true"></i> <?= admin_escape($m['teks']) ?>
+                            </a>
+                        <?php else: ?>
+                            <span class="nav-link nav-link-belum text-white d-flex align-items-center" aria-disabled="true" title="Halaman belum dibuat">
+                                <i class="bi <?= admin_escape($m['ikon']) ?> me-3" aria-hidden="true"></i> <?= admin_escape($m['teks']) ?>
+                                <span class="visually-hidden">(belum tersedia)</span>
+                            </span>
+                        <?php endif; ?>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        </li>
+    <?php
     }
 }
 
-/**
- * Tab "Staf | Pelanggan". Panggil tepat setelah admin_page_header() di
- * pengguna.php (admin_tabs_akses('users', $branchId)) dan pelanggan.php
- * (admin_tabs_akses('customers', $branchId)), karena sidebar hanya punya satu menu untuk keduanya.
- */
 function admin_tabs_akses($active, $branchId)
 {
     $q = $branchId ? admin_branch_query($branchId) : '';
     $labelStaf = (current_user()['role'] ?? '') === 'owner' ? 'Staf' : 'Operator';
-        ?>
-        <ul class="nav nav-tabs mb-3">
-            <li class="nav-item"><a class="nav-link <?= $active === 'users' ? 'active' : '' ?>" href="pengguna.php<?= $q ?>"><i class="bi bi-person-badge me-1"></i> <?= $labelStaf ?></a></li>
-            <li class="nav-item"><a class="nav-link <?= $active === 'customers' ? 'active' : '' ?>" href="pelanggan.php<?= $q ?>"><i class="bi bi-people me-1"></i> Pelanggan</a></li>
-        </ul>
-    <?php
+    ?>
+    <ul class="nav nav-tabs mb-3">
+        <li class="nav-item"><a class="nav-link <?= $active === 'users' ? 'active' : '' ?>" href="pengguna.php<?= $q ?>"><i class="bi bi-person-badge me-1"></i> <?= $labelStaf ?></a></li>
+        <li class="nav-item"><a class="nav-link <?= $active === 'customers' ? 'active' : '' ?>" href="pelanggan.php<?= $q ?>"><i class="bi bi-people me-1"></i> Pelanggan</a></li>
+    </ul>
+<?php
 }
 
 function admin_page_header($title, $active, $branch, $branches, $branchId)
 {
     $user = current_user();
     $pageClass = match ($active) {
-        'units'      => 'page-unit-ps',
-        'rentals'    => 'page-penyewaan',
-        'dashboard'  => 'page-dashboard',
-        'customers'  => 'page-pelanggan',
-        'reports'    => 'page-laporan',
-        'users'      => 'page-pengguna',
-        'branches'   => 'page-cabang',
-        'packages'   => 'page-paket',
-        'arrears'    => 'page-tunggakan',
-        'audit'      => 'page-audit',
-        'handover'   => 'page-serah-terima',
-        'scanner'    => 'page-penyewaan',
+        'units'        => 'page-unit-ps',
+        'rentals'      => 'page-penyewaan',
+        'dashboard'    => 'page-dashboard',
+        'customers'    => 'page-pelanggan',
+        'reports'      => 'page-laporan',
+        'users'        => 'page-pengguna',
+        'branches'     => 'page-cabang',
+        'packages'     => 'page-paket',
+        'audit'        => 'page-audit',
+        'handover'     => 'page-serah-terima',
+        'scanner'      => 'page-penyewaan',
         'availability' => 'page-ketersediaan',
-        'history'    => 'page-riwayat-selesai',
-        default      => '',
+        'history'      => 'page-riwayat-selesai',
+        default        => '',
     };
     $branchQuery = $branchId ? admin_branch_query($branchId) : '';
 ?>
@@ -291,6 +264,70 @@ function admin_page_header($title, $active, $branch, $branches, $branchId)
         <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
         <link rel="stylesheet" href="../assets/css/style.css">
+        <style>
+            aside#sidebar .sidebar-btn-keluar {
+                display: flex !important;
+                align-items: center !important;
+                width: 100% !important;
+                padding: 12px 16px !important;
+                border-radius: 10px !important;
+                border: 1px solid rgba(239, 68, 68, 0.72) !important;
+                background: rgba(127, 29, 29, 0.24) !important;
+                color: #ef4444 !important;
+                font-weight: 700 !important;
+                font-size: 0.95rem !important;
+                text-align: left !important;
+                box-shadow: none !important;
+                transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+            }
+            aside#sidebar .sidebar-btn-keluar i {
+                color: #ef4444 !important;
+                font-size: 1rem !important;
+            }
+            aside#sidebar .sidebar-btn-keluar:hover {
+                background: rgba(185, 28, 28, 0.36) !important;
+                border-color: #f87171 !important;
+                color: #f87171 !important;
+            }
+            aside#sidebar .sidebar-btn-keluar:hover i {
+                color: #f87171 !important;
+            }
+            .ps-logout-modal .modal-content {
+                border: 1px solid #e5e7eb;
+                border-radius: 16px;
+                box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
+            }
+            .ps-logout-ikon {
+                color: #0d6efd;
+                font-size: 1.5rem;
+                line-height: 1;
+            }
+            .ps-logout-btn-ya {
+                background-color: #0d6efd;
+                border-color: #0d6efd;
+                color: #ffffff;
+                font-weight: 600;
+                border-radius: 8px;
+                padding: 9px 14px;
+            }
+            .ps-logout-btn-ya:hover {
+                background-color: #0b5ed7;
+                border-color: #0a58ca;
+                color: #ffffff;
+            }
+            .ps-logout-btn-batal {
+                background-color: #ffffff;
+                border: 1px solid #e5e7eb;
+                color: #111827;
+                font-weight: 500;
+                border-radius: 8px;
+                padding: 9px 14px;
+            }
+            .ps-logout-btn-batal:hover {
+                background-color: #f9fafb;
+                color: #111827;
+            }
+        </style>
     </head>
 
     <body class="bg-light page-admin <?= $pageClass ?>">
@@ -305,7 +342,12 @@ function admin_page_header($title, $active, $branch, $branches, $branchId)
             </a>
             <ul class="nav nav-pills flex-column mb-auto gap-2">
                 <?php admin_sidebar_menu($user['role'] ?? '', $active, $branchQuery); ?>
-                <li class="mt-4"><a href="../logout.php" class="nav-link text-danger bg-white bg-opacity-10 border border-danger"><i class="bi bi-box-arrow-left me-3"></i> Keluar</a></li>
+                <li class="mt-4">
+                    <button type="button" class="sidebar-btn-keluar" data-bs-toggle="modal" data-bs-target="#modalKeluarPelanggan">
+                        <i class="bi bi-box-arrow-left me-3" aria-hidden="true"></i>
+                        <span>Keluar</span>
+                    </button>
+                </li>
             </ul>
         </aside>
         <main class="p-3 p-md-4">
@@ -343,8 +385,29 @@ function admin_page_header($title, $active, $branch, $branches, $branchId)
 
     function admin_page_footer()
     {
+        $user = current_user();
         ?>
         </main>
+        <?php if ($user): ?>
+            <div class="modal fade ps-logout-modal" id="modalKeluarPelanggan" tabindex="-1" aria-labelledby="judulModalKeluarPelanggan" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered" style="max-width: 340px;">
+                    <div class="modal-content bg-white text-center px-4 py-4">
+                        <div class="modal-body p-0">
+                            <div class="ps-logout-ikon mb-2">
+                                <i class="bi bi-box-arrow-left" aria-hidden="true"></i>
+                            </div>
+                            <h6 class="fw-bold text-dark mb-1" id="judulModalKeluarPelanggan">Keluar dari akun?</h6>
+                            <p class="text-muted small mb-4">Anda akan keluar dari PS Rental di perangkat ini.</p>
+                            <form method="POST" action="../logout.php" class="d-grid gap-2">
+                                <?= csrf_field() ?>
+                                <button type="submit" class="btn ps-logout-btn-ya">Ya, keluar</button>
+                                <button type="button" class="btn ps-logout-btn-batal" data-bs-dismiss="modal">Batal</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        <?php endif; ?>
         <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
         <script>
             const sidebar = document.getElementById('sidebar');

@@ -62,28 +62,33 @@ $old   = is_array($_SESSION['old_bayar'] ?? null) ? $_SESSION['old_bayar'] : [];
 unset($_SESSION['info_bayar'], $_SESSION['error_bayar'], $_SESSION['old_bayar']);
 
 $statusSewa  = (string)$o['status_sewa'];
-$statusBayar = $o['status_bayar'];                       
+$statusBayar = $o['status_bayar'];
+$ubahMetode  = ($_GET['ubah'] ?? '') === '1';
+
 if (in_array($statusSewa, ['ditolak', 'dibatalkan'], true)) {
     $tampilan = 'batal';
 } elseif ($statusBayar === 'lunas' || $statusSewa !== 'menunggu') {
     $tampilan = 'lunas';
 } elseif ($statusBayar === 'menunggu_verifikasi') {
     $tampilan = 'verifikasi';
+} elseif (($o['metode_pembayaran'] ?? '') === 'cod' && !$ubahMetode) {
+    $tampilan = 'cod';
 } else {
-    $tampilan = 'bayar';                                 
+    $tampilan = 'bayar';
 }
 
 $nominal = (int)round((float)$o['total_biaya']);
 $sisaDetik = $o['sisa_detik'] !== null ? (int)$o['sisa_detik'] : null;
 
+$isDelivery = ($o['tipe_layanan'] ?? '') === 'delivery';
 $tersedia = [
     'transfer' => !empty($rekeningTransfer),
     'qris'     => $qris !== null,
-    'cod'      => true,
+    'cod'      => !$isDelivery,
 ];
 $metodeAwal = (string)($old['metode'] ?? ($o['metode_pembayaran'] ?? ''));
 if (!isset($tersedia[$metodeAwal]) || !$tersedia[$metodeAwal]) {
-    $metodeAwal = $tersedia['transfer'] ? 'transfer' : ($tersedia['qris'] ? 'qris' : 'cod');
+    $metodeAwal = $tersedia['transfer'] ? 'transfer' : ($tersedia['qris'] ? 'qris' : ($tersedia['cod'] ? 'cod' : ''));
 }
 $namaAwal = (string)($old['nama_pengirim'] ?? ($o['nama_pengirim'] ?? ''));
 $bankAwal = (string)($old['bank_asal'] ?? ($o['bank_asal'] ?? ''));
@@ -107,7 +112,7 @@ $tarifTeks  = $o['jenis_tarif'] === 'weekend' ? 'Weekend (Jum-Min)' : 'Weekday (
 $pageTitle = 'PS Rental - Pembayaran';
 include __DIR__ . '/../includes/header.php';
 
-$gambarBawaan = ['ps3' => 'ps3.png', 'ps4' => 'ps4.png', 'ps5' => 'ps5-banner.png', 'playbox' => 'playbox.png','combo' => 'paket-ps4.png', 'tv' => 'tv-43.png'];
+$gambarBawaan = ['ps3' => 'ps3.png', 'ps4' => 'ps4.png', 'ps5' => 'ps5-banner.png', 'playbox' => 'playbox.png', 'combo' => 'paket-ps4.png', 'tv' => 'tv-43.png'];
 $berkas = basename(str_replace('\\', '/', trim((string)($o['gambar'] ?? ''))));
 if (!preg_match('/^[A-Za-z0-9._-]+$/', $berkas)) {
     $berkas = $gambarBawaan[$o['kategori']] ?? 'ps4.png';
@@ -180,32 +185,36 @@ if ($qris !== null) {
 
                     <?php if (!$tersedia['transfer'] && !$tersedia['qris']): ?>
                         <div class="alert alert-info small border-0">
-                            Pembayaran transfer dan QRIS belum diaktifkan oleh toko. Silakan pilih bayar di toko.
+                            <?= $isDelivery
+                                ? 'Pembayaran transfer dan QRIS belum diaktifkan oleh toko. Hubungi pengelola untuk melanjutkan pesanan antar ke rumah.'
+                                : 'Pembayaran transfer dan QRIS belum diaktifkan oleh toko. Silakan pilih bayar di toko.' ?>
                         </div>
                     <?php endif; ?>
 
                     <div class="row g-3">
-                        <div class="col-md-4">
+                        <div class="<?= $isDelivery ? 'col-md-6' : 'col-md-4' ?>">
                             <input type="radio" class="btn-check" name="metode" id="mTransfer" value="transfer"
                                 <?= $metodeAwal === 'transfer' ? 'checked' : '' ?> <?= $tersedia['transfer'] ? '' : 'disabled' ?>>
                             <label class="btn btn-outline-primary w-100 text-start p-3" for="mTransfer">
                                 <i class="bi bi-bank fs-5 d-block mb-1"></i><span class="fw-semibold">Transfer Bank</span>
                             </label>
                         </div>
-                        <div class="col-md-4">
+                        <div class="<?= $isDelivery ? 'col-md-6' : 'col-md-4' ?>">
                             <input type="radio" class="btn-check" name="metode" id="mQris" value="qris"
                                 <?= $metodeAwal === 'qris' ? 'checked' : '' ?> <?= $tersedia['qris'] ? '' : 'disabled' ?>>
                             <label class="btn btn-outline-primary w-100 text-start p-3" for="mQris">
                                 <i class="bi bi-qr-code fs-5 d-block mb-1"></i><span class="fw-semibold">QRIS</span>
                             </label>
                         </div>
-                        <div class="col-md-4">
-                            <input type="radio" class="btn-check" name="metode" id="mCod" value="cod"
-                                <?= $metodeAwal === 'cod' ? 'checked' : '' ?>>
-                            <label class="btn btn-outline-primary w-100 text-start p-3" for="mCod">
-                                <i class="bi bi-cash-coin fs-5 d-block mb-1"></i><span class="fw-semibold">Bayar di Toko</span>
-                            </label>
-                        </div>
+                        <?php if (!$isDelivery): ?>
+                            <div class="col-md-4">
+                                <input type="radio" class="btn-check" name="metode" id="mCod" value="cod"
+                                    <?= $metodeAwal === 'cod' ? 'checked' : '' ?>>
+                                <label class="btn btn-outline-primary w-100 text-start p-3" for="mCod">
+                                    <i class="bi bi-cash-coin fs-5 d-block mb-1"></i><span class="fw-semibold">Bayar di Toko</span>
+                                </label>
+                            </div>
+                        <?php endif; ?>
                     </div>
                 </div>
 
@@ -263,17 +272,19 @@ if ($qris !== null) {
                     </div>
                 </div>
 
-                <div class="card border-0 shadow-sm rounded-4 p-3 p-md-4 mb-4 <?= $metodeAwal === 'cod' ? '' : 'd-none' ?>" id="panelCod">
-                    <h6 class="fw-bold mb-3"><i class="bi bi-cash-coin me-2 text-primary"></i>Bayar di Toko</h6>
-                    <ul class="small mb-0 ps-3">
-                        <li class="mb-1">Bayar tunai <b><?= e($rp($nominal)) ?></b> di toko saat mengambil unit.</li>
-                        <li class="mb-1">Datang sesuai jadwal mulai sewa (<?= e($tgl($o['waktu_mulai'])) ?>). Pesanan dibatalkan otomatis bila Anda tidak datang dalam <?= (int)SEWA_TOLERANSI_COD_MENIT ?> menit setelah jadwal.</li>
-                        <li class="mb-1">Bawa jaminan asli (KTP / SIM) dan tunjukkan kode pesanan ke operator.</li>
-                        <li>Pesanan bayar di toko ikut dihitung pada batas pesanan belum lunas Anda.</li>
-                    </ul>
-                </div>
+                <?php if (!$isDelivery): ?>
+                    <div class="card border-0 shadow-sm rounded-4 p-3 p-md-4 mb-4 <?= $metodeAwal === 'cod' ? '' : 'd-none' ?>" id="panelCod">
+                        <h6 class="fw-bold mb-3"><i class="bi bi-cash-coin me-2 text-primary"></i>Bayar di Toko</h6>
+                        <ul class="small mb-0 ps-3">
+                            <li class="mb-1">Bayar tunai <b><?= e($rp($nominal)) ?></b> di toko saat mengambil unit.</li>
+                            <li class="mb-1">Datang sesuai jadwal mulai sewa (<?= e($tgl($o['waktu_mulai'])) ?>). Pesanan dibatalkan otomatis bila Anda tidak datang dalam <?= (int)SEWA_TOLERANSI_COD_MENIT ?> menit setelah jadwal.</li>
+                            <li class="mb-1">Bawa jaminan asli (KTP / SIM) dan tunjukkan kode pesanan ke operator.</li>
+                            <li>Pesanan bayar di toko ikut dihitung pada batas pesanan belum lunas Anda.</li>
+                        </ul>
+                    </div>
+                <?php endif; ?>
 
-                <div class="card border-0 shadow-sm rounded-4 p-3 p-md-4 mb-4 <?= $metodeAwal === 'cod' ? 'd-none' : '' ?>" id="blokBukti">
+                <div class="card border-0 shadow-sm rounded-4 p-3 p-md-4 mb-4 <?= (!$isDelivery && $metodeAwal === 'cod') ? 'd-none' : '' ?>" id="blokBukti">
                     <h6 class="fw-bold mb-3"><i class="bi bi-receipt-cutoff me-2 text-primary"></i>Kirim Bukti Pembayaran</h6>
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
@@ -299,7 +310,7 @@ if ($qris !== null) {
 
                 <div class="alert alert-danger small d-none" id="errBayarKlien" role="alert"></div>
                 <button type="submit" class="btn btn-primary btn-lg w-100 rounded-pill fw-semibold mb-4" id="btnBayar">
-                    <?= $metodeAwal === 'cod' ? 'Konfirmasi Bayar di Toko' : 'Kirim Bukti Pembayaran' ?>
+                    <?= (!$isDelivery && $metodeAwal === 'cod') ? 'Konfirmasi Bayar di Toko' : 'Kirim Bukti Pembayaran' ?>
                 </button>
             </div>
 
@@ -320,12 +331,11 @@ if ($qris !== null) {
                     <div class="d-flex justify-content-between mb-2"><span class="text-muted">Durasi</span><span class="fw-semibold"><?= e($durasiTeks) ?></span></div>
                     <div class="d-flex justify-content-between mb-2"><span class="text-muted">Mulai</span><span class="fw-semibold text-end"><?= e($tgl($o['waktu_mulai'])) ?></span></div>
                     <div class="d-flex justify-content-between mb-2"><span class="text-muted">Kembali</span><span class="fw-semibold text-end"><?= e($tgl($o['waktu_kembali_rencana'])) ?></span></div>
-                    <?php $antar = ($o['tipe_layanan'] ?? '') === 'delivery'; ?>
                     <div class="d-flex justify-content-between mb-2">
                         <span class="text-muted">Penerimaan</span>
-                        <span class="fw-semibold text-end"><?= $antar ? 'Antar ke ' . e($o['kecamatan'] ?: 'Alamat Tujuan') : 'Ambil di ' . e($o['nama_cabang']) ?></span>
+                        <span class="fw-semibold text-end"><?= $isDelivery ? 'Antar ke ' . e($o['kecamatan'] ?: 'Alamat Tujuan') : 'Ambil di ' . e($o['nama_cabang']) ?></span>
                     </div>
-                    <?php if ($antar): ?>
+                    <?php if ($isDelivery): ?>
                         <div class="d-flex justify-content-between mb-2">
                             <span class="text-muted">Ongkir</span>
                             <span class="fw-semibold text-end"><?= e($rp($o['ongkir'] ?? SEWA_ONGKIR_ANTAR)) ?></span>
@@ -354,6 +364,10 @@ if ($qris !== null) {
                         <i class="bi bi-hourglass-split text-warning fs-1"></i>
                         <h4 class="fw-bold mt-2 mb-1">Menunggu Verifikasi</h4>
                         <p class="text-muted mb-0">Bukti pembayaran Anda sudah terkirim dan sedang diperiksa operator.</p>
+                    <?php elseif ($tampilan === 'cod'): ?>
+                        <i class="bi bi-cash-coin text-info fs-1"></i>
+                        <h4 class="fw-bold mt-2 mb-1">Bayar di Toko</h4>
+                        <p class="text-muted mb-0">Pesanan Anda tercatat untuk pembayaran tunai di toko saat pengambilan unit.</p>
                     <?php else: ?>
                         <i class="bi bi-check-circle-fill text-success fs-1"></i>
                         <h4 class="fw-bold mt-2 mb-1">Pembayaran Terverifikasi</h4>
@@ -379,22 +393,33 @@ if ($qris !== null) {
                     <div class="col-6 text-end fw-semibold"><?= e($tgl($o['waktu_mulai'])) ?></div>
                     <div class="col-6 text-muted">Kembali</div>
                     <div class="col-6 text-end fw-semibold"><?= e($tgl($o['waktu_kembali_rencana'])) ?></div>
+                    <?php if ($tampilan === 'cod'): ?>
+                        <div class="col-6 text-muted">Lokasi Toko</div>
+                        <div class="col-6 text-end fw-semibold"><?= e($o['nama_cabang']) ?></div>
+                        <div class="col-6 text-muted">Batas Kedatangan</div>
+                        <div class="col-6 text-end fw-semibold text-danger"><?= e($tgl($o['batas_bayar'])) ?></div>
+                    <?php endif; ?>
                     <div class="col-6 text-muted">Total</div>
                     <div class="col-6 text-end fw-bold text-primary"><?= e($rp($nominal)) ?></div>
                 </div>
 
                 <?php if ($tampilan === 'verifikasi'): ?>
                     <p class="small text-muted">Unit tetap ditahan untuk Anda selama proses verifikasi. Bila bukti ditolak, Anda bisa mengirim ulang dari halaman ini.</p>
+                <?php elseif ($tampilan === 'cod'): ?>
+                    <p class="small text-muted">Datang ke <strong><?= e($o['nama_cabang']) ?></strong> (<?= e($o['alamat']) ?>) pada jadwal mulai sewa, bawa jaminan asli (KTP / SIM), dan bayar tunai sebesar <strong><?= e($rp($nominal)) ?></strong> ke operator.</p>
                 <?php elseif ($tampilan === 'lunas'): ?>
-                    <?php if (($o['tipe_layanan'] ?? '') === 'delivery'): ?>
-                    <p class="small text-muted">Unit akan diantar ke <strong><?= e($o['alamat_tujuan'] ?: 'alamat tujuan Anda') ?></strong> sesuai jadwal mulai sewa. Siapkan jaminan asli (KTP / SIM) untuk diserahkan ke kurir.</p>
-                     <?php else: ?>
-                    <p class="small text-muted">Datang ke <?= e($o['nama_cabang']) ?> (<?= e($o['alamat']) ?>) pada jadwal mulai sewa dan bawa jaminan asli (KTP / SIM).</p>
+                    <?php if ($isDelivery): ?>
+                        <p class="small text-muted">Unit akan diantar ke <strong><?= e($o['alamat_tujuan'] ?: 'alamat tujuan Anda') ?></strong> sesuai jadwal mulai sewa. Siapkan jaminan asli (KTP / SIM) untuk diserahkan ke kurir.</p>
+                    <?php else: ?>
+                        <p class="small text-muted">Datang ke <?= e($o['nama_cabang']) ?> (<?= e($o['alamat']) ?>) pada jadwal mulai sewa dan bawa jaminan asli (KTP / SIM).</p>
                     <?php endif; ?>
                 <?php endif; ?>
 
                 <div class="d-flex gap-2 flex-wrap">
                     <a href="<?= e($base) ?>pelanggan/Pesanan.php" class="btn btn-primary rounded-pill px-4">Lihat Pesanan Saya</a>
+                    <?php if ($tampilan === 'cod'): ?>
+                        <a href="<?= e($base) ?>pelanggan/pembayaran.php?kode=<?= e(rawurlencode($tokenKode)) ?>&ubah=1" class="btn btn-outline-primary rounded-pill px-4">Ubah Metode Bayar</a>
+                    <?php endif; ?>
                     <a href="<?= e($base) ?>index.php" class="btn btn-light rounded-pill px-4">Kembali ke Beranda</a>
                 </div>
             </div>

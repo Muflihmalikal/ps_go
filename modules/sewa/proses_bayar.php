@@ -4,9 +4,10 @@ require_once __DIR__ . '/../../config/sewa.php';
 require_once __DIR__ . '/../../includes/auth.php';
 require_once __DIR__ . '/../../includes/bukti.php';
 
-const BAYAR_MAKS_UNGGAH_USER = 10;    
-const BAYAR_MAKS_UNGGAH_IP   = 30;    
-const BAYAR_JENDELA_DETIK    = 600;  
+const BAYAR_MAKS_UNGGAH_USER = 10;
+const BAYAR_MAKS_UNGGAH_IP   = 30;
+const BAYAR_JENDELA_DETIK    = 600;
+
 function bayar_kode_dari_referer(): string
 {
     $p = parse_url((string) ($_SERVER['HTTP_REFERER'] ?? ''));
@@ -69,8 +70,8 @@ $old = [
     'bank_asal'     => mb_substr($ambil('bank_asal'), 0, 50),
 ];
 
-$fileBaru = null;   
-$fileLama = null;   
+$fileBaru = null;
+$fileLama = null;
 
 try {
     if ($terlaluBesar) {
@@ -90,6 +91,27 @@ try {
     if (!in_array($metode, ['transfer', 'qris', 'cod'], true)) {
         throw new SewaGagal('Pilih metode pembayaran.');
     }
+
+    $pdo->query('SELECT batalkan_pesanan_kedaluwarsa()')->fetchColumn();
+
+    $stmt = $pdo->prepare(
+        "SELECT id_cabang, tipe_layanan
+           FROM penyewaan
+          WHERE id_sewa = :k AND id_user = :u AND status_sewa = 'menunggu'"
+    );
+    $stmt->execute(['k' => $kode, 'u' => $idUser]);
+    $pesananAwal = $stmt->fetch();
+    if (!$pesananAwal) {
+        throw new SewaGagal('Pesanan tidak ditemukan atau sudah tidak dapat dibayar.');
+    }
+
+    $idCabang    = (int) $pesananAwal['id_cabang'];
+    $tipeLayanan = (string) ($pesananAwal['tipe_layanan'] ?? '');
+
+    if ($metode === 'cod' && $tipeLayanan === 'delivery') {
+        throw new SewaGagal('Metode bayar di toko tidak tersedia untuk layanan antar ke rumah. Pilih Transfer Bank atau QRIS.');
+    }
+
     $perluBukti = $metode !== 'cod';
 
     $namaPengirim = $bankAsal = null;
@@ -109,23 +131,12 @@ try {
         }
     }
 
-    $pdo->query('SELECT batalkan_pesanan_kedaluwarsa()')->fetchColumn();
-
-    $stmt = $pdo->prepare(
-        "SELECT id_cabang FROM penyewaan WHERE id_sewa = :k AND id_user = :u AND status_sewa = 'menunggu'"
-    );
-    $stmt->execute(['k' => $kode, 'u' => $idUser]);
-    $idCabang = $stmt->fetchColumn();
-    if ($idCabang === false) {
-        throw new SewaGagal('Pesanan tidak ditemukan atau sudah tidak dapat dibayar.');
-    }
-
     $bukti = null;
     if ($perluBukti) {
         $stmt = $pdo->prepare('SELECT 1 FROM rekening_pembayaran WHERE id_cabang = :c AND jenis = :j AND is_active LIMIT 1');
-        $stmt->execute(['c' => (int) $idCabang, 'j' => $metode]);
+        $stmt->execute(['c' => $idCabang, 'j' => $metode]);
         if (!$stmt->fetchColumn()) {
-            throw new SewaGagal('Metode pembayaran ini belum tersedia. Silakan pilih metode lain atau bayar di toko.');
+            throw new SewaGagal('Metode pembayaran ini belum tersedia. Silakan pilih metode lain.');
         }
 
         $kUser = 'user:' . $idUser;
@@ -146,7 +157,7 @@ try {
     $pdo->beginTransaction();
 
     $stmt = $pdo->prepare(
-        "SELECT status_sewa, alasan_penolakan, total_biaya,
+        "SELECT status_sewa, tipe_layanan, alasan_penolakan, total_biaya,
                 (batas_bayar IS NOT NULL AND batas_bayar < now()) AS lewat
            FROM penyewaan WHERE id_sewa = :k AND id_user = :u FOR NO KEY UPDATE"
     );
@@ -155,10 +166,16 @@ try {
     if (!$pesanan) {
         throw new SewaGagal('Pesanan tidak ditemukan.');
     }
+    if ($metode === 'cod' && (string) ($pesanan['tipe_layanan'] ?? '') === 'delivery') {
+        throw new SewaGagal('Metode bayar di toko tidak tersedia untuk layanan antar ke rumah.');
+    }
     if ($pesanan['status_sewa'] !== 'menunggu') {
         throw new SewaGagal(in_array($pesanan['status_sewa'], ['ditolak', 'dibatalkan'], true)
             ? 'Pesanan ini sudah dibatalkan: ' . ($pesanan['alasan_penolakan'] ?: 'tanpa keterangan') . '.'
             : 'Pesanan ini sudah diproses dan tidak dapat diubah lagi.');
+    }
+    if ($pesanan['lewat']) {
+        throw new SewaGagal('Batas waktu pembayaran sudah habis. Silakan buat pesanan baru.');
     }
 
     $stmt = $pdo->prepare('SELECT id_pembayaran, status_bayar, file_bukti FROM pembayaran WHERE id_sewa = :k FOR UPDATE');
@@ -166,9 +183,6 @@ try {
     $ada = $stmt->fetch();
     if ($ada && in_array($ada['status_bayar'], ['menunggu_verifikasi', 'lunas'], true)) {
         throw new SewaGagal('Bukti pembayaran untuk pesanan ini sudah dikirim dan sedang diperiksa operator.');
-    }
-    if ($pesanan['lewat']) {
-        throw new SewaGagal('Batas waktu pembayaran sudah habis. Silakan buat pesanan baru.');
     }
 
     $tagihan = (int) round((float) $pesanan['total_biaya']);
@@ -244,9 +258,14 @@ try {
     ]);
 
     unset($_SESSION['error_bayar'], $_SESSION['old_bayar']);
-    $_SESSION['info_bayar'] = $metode === 'cod'
-        ? 'Pilihan bayar di toko tersimpan. Datang sesuai jadwal dan bayar tunai ke operator.'
-        : 'Bukti pembayaran terkirim. Operator akan memeriksanya sebentar lagi.';
+    if ($metode === 'cod') {
+        $_SESSION['info_pesanan'] = 'Pilihan bayar di toko tersimpan. Datang sesuai jadwal dan bayar tunai ke operator.';
+        $_SESSION['buka_cod_pesanan'] = (string) $kode;
+        header('Location: ../../pelanggan/Pesanan.php?popup_cod=' . rawurlencode($tokenKode));
+        exit;
+    }
+
+    $_SESSION['info_bayar'] = 'Bukti pembayaran terkirim. Operator akan memeriksanya sebentar lagi.';
     header('Location: ' . $urlBayar);
     exit;
 } catch (SewaGagal $e) {

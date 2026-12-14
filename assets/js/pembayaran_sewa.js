@@ -78,7 +78,10 @@
         if (imgQris.complete && imgQris.naturalWidth === 0) gagal();
     }
 
-    const metode = () => form.querySelector('input[name="metode"]:checked').value;
+    const metode = () => {
+        const checked = form.querySelector('input[name="metode"]:checked:not(:disabled)');
+        return checked ? checked.value : '';
+    };
     const berkas = $('fileBuktiBayar');
     const tampilkanError = (teks) => {
         const el = $('errBayarKlien');
@@ -88,13 +91,24 @@
 
     function terapkanMetode() {
         const m = metode();
-        $('panelTransfer').classList.toggle('d-none', m !== 'transfer');
-        $('panelQris').classList.toggle('d-none', m !== 'qris');
-        $('panelCod').classList.toggle('d-none', m !== 'cod');
-        $('blokBukti').classList.toggle('d-none', m === 'cod');
-        berkas.required = m !== 'cod';
-        $('namaPengirim').required = m !== 'cod';
-        $('btnBayar').textContent = m === 'cod' ? 'Konfirmasi Bayar di Toko' : 'Kirim Bukti Pembayaran';
+        const panelTransfer = $('panelTransfer');
+        const panelQris = $('panelQris');
+        const panelCod = $('panelCod');
+        const blokBukti = $('blokBukti');
+        const btnBayar = $('btnBayar');
+        const namaPengirim = $('namaPengirim');
+
+        if (panelTransfer) panelTransfer.classList.toggle('d-none', m !== 'transfer');
+        if (panelQris) panelQris.classList.toggle('d-none', m !== 'qris');
+        if (panelCod) panelCod.classList.toggle('d-none', m !== 'cod');
+        if (blokBukti) blokBukti.classList.toggle('d-none', m === 'cod' || m === '');
+
+        if (berkas) berkas.required = m !== 'cod' && m !== '';
+        if (namaPengirim) namaPengirim.required = m !== 'cod' && m !== '';
+        if (btnBayar) {
+            btnBayar.disabled = m === '';
+            btnBayar.textContent = m === 'cod' ? 'Konfirmasi Bayar di Toko' : 'Kirim Bukti Pembayaran';
+        }
         tampilkanError('');
     }
     form.querySelectorAll('input[name="metode"]').forEach((el) => el.addEventListener('change', terapkanMetode));

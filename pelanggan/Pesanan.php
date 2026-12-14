@@ -120,7 +120,15 @@ if ($pesanan) {
 
 $info  = (string) ($_SESSION['info_pesanan'] ?? '');
 $error = (string) ($_SESSION['error_pesanan'] ?? '');
-unset($_SESSION['info_pesanan'], $_SESSION['error_pesanan']);
+$bukaCodKode = (string) ($_SESSION['buka_cod_pesanan'] ?? '');
+unset($_SESSION['info_pesanan'], $_SESSION['error_pesanan'], $_SESSION['buka_cod_pesanan']);
+
+if ($bukaCodKode === '' && !empty($_GET['popup_cod'])) {
+    $decCod = decrypt_id((string) $_GET['popup_cod']);
+    if ($decCod !== false) {
+        $bukaCodKode = (string) $decCod;
+    }
+}
 
 $bulan = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 $waktu = static function (?string $s): ?DateTimeImmutable {
@@ -178,7 +186,7 @@ $waLink = static function (?string $no, string $teks = ''): string {
     }
     return 'https://wa.me/' . $d . ($teks !== '' ? '?text=' . rawurlencode($teks) : '');
 };
-$modalLacak = '';   
+$modalLacak = '';
 
 $bayarBadge = static function (?string $status, ?string $metode): array {
     return match ($status) {
@@ -205,7 +213,7 @@ $riwayat = array_merge($selesai, $batal);
 usort($riwayat, static fn($a, $b) => strcmp((string) $b['created_at'], (string) $a['created_at']));
 
 $pageTitle = 'PS Rental - Pesanan';
-$footerLibs = ['jsbarcode'];   // tidak butuh DataTables
+$footerLibs = ['jsbarcode'];
 include __DIR__ . '/../includes/header.php';
 ?>
 <div class="app-card">
@@ -263,8 +271,9 @@ include __DIR__ . '/../includes/header.php';
         [$bayarLabel, $bayarKelas] = $bayarBadge($r['status_bayar'], $r['metode_pembayaran']);
         $durasiLabel = (int) $r['durasi'] . ($r['tipe_sewa'] === 'harian' ? ' Hari' : ' Jam');
         $menungguVerif = $st === 'menunggu' && $r['status_bayar'] === 'menunggu_verifikasi';
+        $isCodMenunggu = $st === 'menunggu' && $r['metode_pembayaran'] === 'cod' && !in_array($r['status_bayar'], ['menunggu_verifikasi', 'lunas'], true);
         $bisaBatal = $st === 'menunggu' && !in_array($r['status_bayar'], ['menunggu_verifikasi', 'lunas'], true);
-        $persiapan = $st === 'siap' && $r['tipe_layanan'] === 'delivery';   // antar: terverifikasi, toko menyiapkan, kurir belum berangkat
+        $persiapan = $st === 'siap' && $r['tipe_layanan'] === 'delivery';
         $statusBadge = match (true) {
             $telat                => ['Waktu Habis · Segera Kembalikan', 'bg-danger-subtle text-danger border border-danger-subtle', 'bi-alarm'],
             $st === 'aktif'       => ['Sedang Aktif Dimainkan', 'bg-primary-subtle text-primary border border-primary-subtle', 'bi-controller'],
@@ -288,6 +297,7 @@ include __DIR__ . '/../includes/header.php';
         $waPetugas   = $waLink(($persiapan ? null : $r['wa_operator']) ?: $r['wa_cabang'], 'Halo, saya ' . $namaPelanggan . ' (pesanan ' . $kode . '). ');
         $waPerpanjang = $waLink($r['wa_cabang'], 'Halo ' . $r['nama_cabang'] . ', saya ' . $namaPelanggan . ' ingin memperpanjang sewa pesanan '
             . $kode . ' (' . $r['nama_paket'] . '). Mohon info ketersediaan dan biayanya.');
+        $layananRingkas = $antar ? 'Antar ke ' . ($r['kecamatan'] ?: 'Alamat Tujuan') : 'Ambil di ' . $r['nama_cabang'];
     ?>
     <div class="col order-card" id="pesanan-<?= e($kode) ?>" data-group="active" data-cari="<?= e($cari) ?>">
       <div class="card-custom p-3 p-md-4 h-100 d-flex flex-column justify-content-between">
@@ -417,9 +427,41 @@ include __DIR__ . '/../includes/header.php';
 
         <div class="d-flex flex-wrap align-items-center gap-2 pt-2">
           <?php if ($st === 'menunggu' && !$r['status_bayar'] || $st === 'menunggu' && in_array($r['status_bayar'], ['belum_bayar', 'ditolak', 'menunggu_verifikasi'], true)): ?>
-            <a href="pembayaran.php?kode=<?= e($tokenKode) ?>" class="btn btn-primary btn-sm fw-semibold rounded-pill py-2 px-3 flex-grow-1">
-              <?= $menungguVerif ? 'Lihat Status Pembayaran' : ($r['status_bayar'] === 'ditolak' ? 'Kirim Ulang Bukti' : ($r['metode_pembayaran'] === 'cod' ? 'Ubah Metode Bayar' : 'Bayar Sekarang')) ?>
-            </a>
+            <?php if ($menungguVerif): ?>
+              <button type="button" class="btn btn-primary btn-sm fw-semibold rounded-pill py-2 px-3 flex-grow-1 btn-status-bayar"
+                data-bs-toggle="modal" data-bs-target="#modalStatusBayar"
+                data-kode="<?= e($kode) ?>"
+                data-paket="<?= e($r['nama_paket']) ?>"
+                data-durasi="<?= e($durasiLabel) ?>"
+                data-mulai="<?= e($tgl($r['waktu_mulai'])) ?>"
+                data-kembali="<?= e($tgl($r['waktu_kembali_rencana'])) ?>"
+                data-total="<?= e($rp($r['total_biaya'])) ?>"
+                data-metode="<?= e($metodeLabel[$r['metode_pembayaran']] ?? ($r['metode_pembayaran'] ?: '-')) ?>"
+                data-waktu-bayar="<?= e($tgl($r['waktu_bayar'])) ?>"
+                data-layanan="<?= e($layananRingkas) ?>"
+                data-url-bayar="pembayaran.php?kode=<?= e($tokenKode) ?>">
+                Lihat Status Pembayaran
+              </button>
+            <?php elseif ($isCodMenunggu): ?>
+              <button type="button" class="btn btn-primary btn-sm fw-semibold rounded-pill py-2 px-3 flex-grow-1 btn-cod-info"
+                data-bs-toggle="modal" data-bs-target="#modalCodPesanan"
+                data-kode="<?= e($kode) ?>"
+                data-paket="<?= e($r['nama_paket']) ?>"
+                data-durasi="<?= e($durasiLabel) ?>"
+                data-mulai="<?= e($tgl($r['waktu_mulai'])) ?>"
+                data-kembali="<?= e($tgl($r['waktu_kembali_rencana'])) ?>"
+                data-cabang="<?= e($r['nama_cabang']) ?>"
+                data-alamat="<?= e($r['alamat']) ?>"
+                data-batas="<?= e($tgl($r['batas_bayar'])) ?>"
+                data-total="<?= e($rp($r['total_biaya'])) ?>"
+                data-url-ubah="pembayaran.php?kode=<?= e($tokenKode) ?>&ubah=1">
+                Status Bayar di Toko
+              </button>
+            <?php else: ?>
+              <a href="pembayaran.php?kode=<?= e($tokenKode) ?>" class="btn btn-primary btn-sm fw-semibold rounded-pill py-2 px-3 flex-grow-1">
+                <?= $r['status_bayar'] === 'ditolak' ? 'Kirim Ulang Bukti' : 'Bayar Sekarang' ?>
+              </a>
+            <?php endif; ?>
           <?php endif; ?>
           <?php if ($st === 'siap' && !$persiapan): ?>
             <button type="button" class="btn btn-primary btn-sm fw-semibold rounded-pill py-2 px-3 flex-grow-1 btn-kode"
@@ -738,6 +780,102 @@ include __DIR__ . '/../includes/header.php';
 </div>
 <?php endif; ?>
 
+<div class="modal fade" id="modalCodPesanan" tabindex="-1" aria-labelledby="codJudul" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+    <div class="modal-content border-0 rounded-4 shadow-lg">
+      <div class="modal-header border-bottom-0 pb-0">
+        <h5 class="modal-title fw-bold" id="codJudul"><i class="bi bi-cash-coin text-info me-2"></i>Bayar di Toko</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+      </div>
+      <div class="modal-body p-4">
+        <div class="text-center mb-4">
+          <i class="bi bi-cash-coin text-info fs-1"></i>
+          <h4 class="fw-bold mt-2 mb-1">Bayar di Toko</h4>
+          <p class="text-muted mb-0">Pesanan Anda tercatat untuk pembayaran tunai di toko saat pengambilan unit.</p>
+        </div>
+
+        <div class="text-center p-3 rounded-4 bg-light mb-4">
+          <small class="text-muted d-block">Kode Pesanan</small>
+          <span class="fw-bold fs-4 text-dark" id="codKode"></span>
+          <svg id="codBarcode" class="d-block mx-auto mt-2 mw-100"></svg>
+          <small class="text-muted">Tunjukkan kode ini ke operator saat unit diserahkan.</small>
+        </div>
+
+        <div class="row g-2 small mb-3">
+          <div class="col-6 text-muted">Paket</div>
+          <div class="col-6 text-end fw-semibold" id="codPaket"></div>
+          <div class="col-6 text-muted">Durasi</div>
+          <div class="col-6 text-end fw-semibold" id="codDurasi"></div>
+          <div class="col-6 text-muted">Mulai</div>
+          <div class="col-6 text-end fw-semibold" id="codMulai"></div>
+          <div class="col-6 text-muted">Kembali</div>
+          <div class="col-6 text-end fw-semibold" id="codKembali"></div>
+          <div class="col-6 text-muted">Lokasi Toko</div>
+          <div class="col-6 text-end fw-semibold" id="codCabang"></div>
+          <div class="col-6 text-muted">Batas Kedatangan</div>
+          <div class="col-6 text-end fw-semibold text-danger" id="codBatas"></div>
+          <div class="col-6 text-muted">Total</div>
+          <div class="col-6 text-end fw-bold text-primary" id="codTotal"></div>
+        </div>
+
+        <p class="small text-muted mb-0" id="codPetunjuk"></p>
+      </div>
+      <div class="modal-footer border-top-0 pt-0 gap-2">
+        <a href="#" id="codLinkUbah" class="btn btn-outline-primary rounded-pill px-4">Ubah Metode Bayar</a>
+        <button type="button" class="btn btn-primary rounded-pill px-4" data-bs-dismiss="modal">Mengerti</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="modalStatusBayar" tabindex="-1" aria-labelledby="sbJudul" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+    <div class="modal-content border-0 rounded-4 shadow-lg">
+      <div class="modal-header border-bottom-0 pb-0">
+        <h5 class="modal-title fw-bold" id="sbJudul"><i class="bi bi-hourglass-split text-warning me-2"></i>Status Pembayaran</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+      </div>
+      <div class="modal-body p-4">
+        <div class="text-center mb-4">
+          <i class="bi bi-hourglass-split text-warning fs-1"></i>
+          <h4 class="fw-bold mt-2 mb-1">Menunggu Verifikasi</h4>
+          <p class="text-muted mb-0">Bukti pembayaran Anda sudah terkirim dan sedang diperiksa operator.</p>
+        </div>
+
+        <div class="text-center p-3 rounded-4 bg-light mb-4">
+          <small class="text-muted d-block">Kode Pesanan</small>
+          <span class="fw-bold fs-4 text-dark" id="sbKode"></span>
+          <svg id="sbBarcode" class="d-block mx-auto mt-2 mw-100"></svg>
+          <small class="text-muted">Tunjukkan kode ini ke operator saat unit diserahkan.</small>
+        </div>
+
+        <div class="row g-2 small mb-3">
+          <div class="col-6 text-muted">Paket</div>
+          <div class="col-6 text-end fw-semibold" id="sbPaket"></div>
+          <div class="col-6 text-muted">Durasi</div>
+          <div class="col-6 text-end fw-semibold" id="sbDurasi"></div>
+          <div class="col-6 text-muted">Mulai</div>
+          <div class="col-6 text-end fw-semibold" id="sbMulai"></div>
+          <div class="col-6 text-muted">Kembali</div>
+          <div class="col-6 text-end fw-semibold" id="sbKembali"></div>
+          <div class="col-6 text-muted">Metode / Waktu Kirim</div>
+          <div class="col-6 text-end fw-semibold" id="sbMetodeWaktu"></div>
+          <div class="col-6 text-muted">Penerimaan</div>
+          <div class="col-6 text-end fw-semibold" id="sbLayanan"></div>
+          <div class="col-6 text-muted">Total</div>
+          <div class="col-6 text-end fw-bold text-primary" id="sbTotal"></div>
+        </div>
+
+        <p class="small text-muted mb-0">Unit tetap ditahan untuk Anda selama proses verifikasi. Bila bukti ditolak, Anda bisa mengirim ulang dari halaman pembayaran.</p>
+      </div>
+      <div class="modal-footer border-top-0 pt-0 gap-2">
+        <a href="#" id="sbLinkBayar" class="btn btn-outline-primary rounded-pill px-4">Halaman Pembayaran</a>
+        <button type="button" class="btn btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Tutup</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="modal fade" id="modalDetailPesanan" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
     <div class="modal-content border-0 rounded-4 shadow-lg">
@@ -817,14 +955,12 @@ include __DIR__ . '/../includes/header.php';
   .trk-ok .trk-step.done small { color: #198754; }
   .trk-ava { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; background: #dbe7ff; color: #0d6efd; font-size: 1.1rem; }
   .trk-ava-lg { width: 48px; height: 48px; font-size: 1.4rem; }
-  /* Rincian perjalanan */
   .trk-tl { position: relative; padding-left: 1.4rem; }
   .trk-tl::before { content: ""; position: absolute; left: .42rem; top: .4rem; bottom: .4rem; width: 2px; background: #dee2e6; }
   .trk-tl li { position: relative; padding-bottom: 1rem; }
   .trk-tl li:last-child { padding-bottom: 0; }
   .trk-tl li::before { content: ""; position: absolute; left: -1.4rem; top: .3rem; width: .9rem; height: .9rem; border-radius: 50%; background: #ced4da; border: 2px solid #fff; }
   .trk-tl li.now::before { background: #198754; box-shadow: 0 0 0 4px rgba(25, 135, 84, .18); }
-  /* QR */
   .qr-box { width: 170px; height: 170px; margin: 0 auto; padding: 6px; background: #fff; border-radius: .5rem; }
   .qr-box svg { width: 100%; height: 100%; display: block; }
   .hs-ikon { display: flex; align-items: center; justify-content: center; width: 72px; height: 72px; border-radius: 50%; background: #198754; color: #fff; font-size: 2.2rem; }
@@ -1018,6 +1154,59 @@ include __DIR__ . '/../includes/header.php';
     tick();
     setInterval(tick, 1000);
 
+    function isiModalCod(d) {
+      $('codKode').textContent = d.kode;
+      $('codPaket').textContent = d.paket;
+      $('codDurasi').textContent = d.durasi;
+      $('codMulai').textContent = d.mulai;
+      $('codKembali').textContent = d.kembali;
+      $('codCabang').textContent = d.cabang;
+      $('codBatas').textContent = d.batas;
+      $('codTotal').textContent = d.total;
+      $('codPetunjuk').innerHTML = `Datang ke <strong>${d.cabang}</strong> (${d.alamat}) pada jadwal mulai sewa, bawa jaminan asli (KTP / SIM), dan bayar tunai sebesar <strong>${d.total}</strong> ke operator.`;
+      if ($('codLinkUbah')) $('codLinkUbah').href = d.urlUbah || '#';
+      if (window.JsBarcode) {
+        try {
+          window.JsBarcode('#codBarcode', d.kode, { format: 'CODE128', displayValue: false, height: 50, margin: 0 });
+        } catch (err) {
+          console.error('[Pesanan] barcode COD gagal dibuat:', err);
+        }
+      }
+    }
+
+    document.querySelectorAll('.btn-cod-info').forEach((btn) => btn.addEventListener('click', () => {
+      isiModalCod(btn.dataset);
+    }));
+
+    const autoCodKode = <?= json_encode($bukaCodKode, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    if (autoCodKode && $('modalCodPesanan') && window.bootstrap) {
+      const pemicuCod = Array.from(document.querySelectorAll('.btn-cod-info')).find((el) => el.dataset.kode === autoCodKode);
+      if (pemicuCod) {
+        isiModalCod(pemicuCod.dataset);
+        window.bootstrap.Modal.getOrCreateInstance($('modalCodPesanan')).show();
+      }
+    }
+
+    document.querySelectorAll('.btn-status-bayar').forEach((btn) => btn.addEventListener('click', () => {
+      const d = btn.dataset;
+      $('sbKode').textContent = d.kode;
+      $('sbPaket').textContent = d.paket;
+      $('sbDurasi').textContent = d.durasi;
+      $('sbMulai').textContent = d.mulai;
+      $('sbKembali').textContent = d.kembali;
+      $('sbTotal').textContent = d.total;
+      $('sbLayanan').textContent = d.layanan;
+      $('sbMetodeWaktu').textContent = d.metode + (d.waktuBayar && d.waktuBayar !== '-' ? ' • ' + d.waktuBayar : '');
+      if ($('sbLinkBayar')) $('sbLinkBayar').href = d.urlBayar || '#';
+      if (window.JsBarcode) {
+        try {
+          window.JsBarcode('#sbBarcode', d.kode, { format: 'CODE128', displayValue: false, height: 50, margin: 0 });
+        } catch (err) {
+          console.error('[Pesanan] barcode status bayar gagal dibuat:', err);
+        }
+      }
+    }));
+
     document.querySelectorAll('.btn-detail').forEach((btn) => btn.addEventListener('click', () => {
       const d = btn.dataset;
       $('dtKode').textContent = d.kode;
@@ -1121,7 +1310,7 @@ include __DIR__ . '/../includes/header.php';
       const kolom = ['No. Pesanan', 'Paket', 'Layanan', 'Durasi', 'Mulai', 'Kembali', 'Total', 'Pembayaran', 'Jaminan', 'Status'];
       const sel = (v) => {
         let t = String(v ?? '').replace(/\s+/g, ' ').trim();
-        if (/^[=+@]|^-./.test(t)) t = "'" + t;          
+        if (/^[=+@]|^-./.test(t)) t = "'" + t;
         return '"' + t.replace(/"/g, '""') + '"';
       };
       const baris = rows.map((tr) => {
