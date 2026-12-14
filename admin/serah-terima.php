@@ -19,7 +19,7 @@ if ($branchId) {
         }
 
         $statement = $pdo->prepare(
-            "SELECT l.id_log, l.id_sewa, l.jenis_log, l.kondisi_unit, l.catatan, l.waktu_log,
+            "SELECT l.id_log, l.id_sewa, l.jenis_log, l.foto_bukti, l.kondisi_unit, l.catatan, l.waktu_log,
                     u.nama AS nama_pelanggan, op.nama AS nama_operator,
                     p.nama_paket, c.nama_cabang
                FROM log_serah_terima l
@@ -79,6 +79,8 @@ admin_page_header('Log Serah Terima', 'handover', $branch, $branches, $branchId)
                 'rusak' => 'Rusak',
                 default => 'Baik',
             };
+            $adaFoto = !empty($row['foto_bukti']) && $row['foto_bukti'] !== '-';
+            $fotoUrl = $adaFoto ? 'bukti_serah_terima.php?id=' . (int)$row['id_log'] : '';
         ?>
             <article class="card border-0 shadow-sm rounded-4 log-serah-terima-card">
                 <div class="card-body p-3">
@@ -96,6 +98,19 @@ admin_page_header('Log Serah Terima', 'handover', $branch, $branches, $branchId)
                         <div><strong>Waktu:</strong> <?= admin_escape(admin_format_datetime($row['waktu_log'])) ?></div>
                         <?php if ($row['catatan']): ?><div class="mt-2 text-muted"><?= admin_escape($row['catatan']) ?></div><?php endif; ?>
                     </div>
+                    <?php if ($adaFoto): ?>
+                        <div class="mt-3">
+                            <button type="button"
+                                class="btn btn-sm btn-outline-primary rounded-pill w-100 btn-lihat-foto-st"
+                                data-bs-toggle="modal"
+                                data-bs-target="#modalFotoSerahTerima"
+                                data-foto="<?= admin_escape($fotoUrl) ?>"
+                                data-kode="<?= admin_escape($row['id_sewa']) ?>"
+                                data-jenis="<?= $isReturn ? 'Pengembalian' : 'Penyerahan' ?>">
+                                <i class="bi bi-image me-1"></i> Lihat Foto Bukti
+                            </button>
+                        </div>
+                    <?php endif; ?>
                 </div>
             </article>
         <?php endforeach; ?>
@@ -104,17 +119,48 @@ admin_page_header('Log Serah Terima', 'handover', $branch, $branches, $branchId)
     <section class="card border-0 shadow-sm rounded-4 d-none d-md-block">
         <div class="table-responsive">
             <table class="table align-middle mb-0" id="tabelLogSerahTerima">
-                <thead><tr><th>Waktu</th><th>Kode sewa</th><th>Pelanggan</th><th>Paket</th><th>Jenis</th><th>Operator</th><th>Kondisi</th><th>Catatan</th></tr></thead>
+                <thead>
+                    <tr>
+                        <th>Waktu</th>
+                        <th>Kode sewa</th>
+                        <th>Pelanggan</th>
+                        <th>Paket</th>
+                        <th>Jenis</th>
+                        <th>Operator</th>
+                        <th>Kondisi</th>
+                        <th>Foto Bukti</th>
+                        <th>Catatan</th>
+                    </tr>
+                </thead>
                 <tbody>
-                    <?php foreach ($rows as $row): ?>
+                    <?php foreach ($rows as $row):
+                        $isReturn = $row['jenis_log'] === 'pengembalian';
+                        $adaFoto  = !empty($row['foto_bukti']) && $row['foto_bukti'] !== '-';
+                        $fotoUrl  = $adaFoto ? 'bukti_serah_terima.php?id=' . (int)$row['id_log'] : '';
+                    ?>
                         <tr class="log-serah-terima-row">
                             <td class="text-nowrap"><?= admin_escape(admin_format_datetime($row['waktu_log'])) ?></td>
                             <td><code class="text-primary"><?= admin_escape($row['id_sewa']) ?></code></td>
                             <td><?= admin_escape($row['nama_pelanggan']) ?></td>
                             <td><?= admin_escape($row['nama_paket']) ?></td>
-                            <td><?= $row['jenis_log'] === 'pengembalian' ? 'Pengembalian' : 'Penyerahan' ?></td>
+                            <td><?= $isReturn ? 'Pengembalian' : 'Penyerahan' ?></td>
                             <td><?= admin_escape($row['nama_operator']) ?></td>
                             <td><?= admin_escape(match ($row['kondisi_unit']) { 'maint' => 'Maintenance', 'rusak' => 'Rusak', default => 'Baik' }) ?></td>
+                            <td class="text-nowrap">
+                                <?php if ($adaFoto): ?>
+                                    <button type="button"
+                                        class="btn btn-sm btn-outline-primary rounded-pill btn-lihat-foto-st"
+                                        data-bs-toggle="modal"
+                                        data-bs-target="#modalFotoSerahTerima"
+                                        data-foto="<?= admin_escape($fotoUrl) ?>"
+                                        data-kode="<?= admin_escape($row['id_sewa']) ?>"
+                                        data-jenis="<?= $isReturn ? 'Pengembalian' : 'Penyerahan' ?>">
+                                        <i class="bi bi-image me-1"></i> Lihat Foto
+                                    </button>
+                                <?php else: ?>
+                                    <span class="text-muted small">-</span>
+                                <?php endif; ?>
+                            </td>
                             <td><?= admin_escape($row['catatan'] ?: '-') ?></td>
                         </tr>
                     <?php endforeach; ?>
@@ -128,8 +174,44 @@ admin_page_header('Log Serah Terima', 'handover', $branch, $branches, $branchId)
         <ul class="pagination pagination-sm mb-0" id="pagingLogSerahTerima"></ul>
     </div>
 
+    <div class="modal fade" id="modalFotoSerahTerima" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content rounded-4 border-0">
+                <div class="modal-header border-0 pb-0">
+                    <div>
+                        <h5 class="modal-title fw-bold">Foto Bukti <span id="stFotoJenis"></span> · <span id="stFotoKode" class="text-primary"></span></h5>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body text-center">
+                    <a id="stFotoLink" href="#" target="_blank" rel="noopener" title="Buka ukuran penuh">
+                        <img id="stFotoImg" src="" alt="Foto bukti serah terima" class="img-fluid rounded-3 border bg-light" style="max-height: 70vh; object-fit: contain;">
+                    </a>
+                    <small class="text-muted d-block mt-2">Klik gambar untuk membuka ukuran penuh di tab baru.</small>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Tutup</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script>
         document.addEventListener('DOMContentLoaded', () => {
+            document.querySelectorAll('.btn-lihat-foto-st').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const url = btn.dataset.foto || '';
+                    document.getElementById('stFotoKode').textContent = btn.dataset.kode || '';
+                    document.getElementById('stFotoJenis').textContent = btn.dataset.jenis || '';
+                    document.getElementById('stFotoImg').src = url;
+                    document.getElementById('stFotoLink').href = url;
+                });
+            });
+
+            document.getElementById('modalFotoSerahTerima')?.addEventListener('hidden.bs.modal', () => {
+                document.getElementById('stFotoImg').removeAttribute('src');
+            });
+
             const allRows = Array.from(document.querySelectorAll('#tabelLogSerahTerima tbody tr.log-serah-terima-row'));
             const allCards = Array.from(document.querySelectorAll('#listLogSerahTerimaMobile article.log-serah-terima-card'));
             const infoEl = document.getElementById('infoLogSerahTerima');

@@ -6,6 +6,7 @@ $user = current_user();
 [$branches, $branchId, $branch, $branchError] = admin_branch_context($pdo, $user);
 $returnUrl = 'penyewaan.php' . ($branchId ? admin_branch_query($branchId) : '');
 $canViewRevenue = in_array(($user['role'] ?? ''), ['owner', 'admin'], true);
+
 function sync_unit_status(PDO $pdo, array $unitIds, string $preferState = 'tersedia'): void
 {
     $unitIds = array_unique(array_filter(array_map('intval', $unitIds)));
@@ -51,16 +52,92 @@ function kode_cocok(string $input, string $idSewa): bool
     return hash_equals(strtoupper($idSewa), strtoupper(trim($input)));
 }
 
-function catat_serah_terima(PDO $pdo, string $idSewa, int $idOperator, string $jenis, string $kondisi = 'baik', ?string $catatan = null): void
+function simpan_foto_serah_terima(array $files, string $idSewa, string $jenis): string
 {
+    if (!isset($files['foto_bukti']) || !is_array($files['foto_bukti'])) {
+        throw new InvalidArgumentException('Foto bukti kamera wajib diambil terlebih dahulu.');
+    }
+
+    $file = $files['foto_bukti'];
+    $err  = (int)($file['error'] ?? UPLOAD_ERR_NO_FILE);
+
+    if ($err === UPLOAD_ERR_NO_FILE) {
+        throw new InvalidArgumentException('Foto bukti kamera wajib diambil terlebih dahulu.');
+    }
+    if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE) {
+        throw new InvalidArgumentException('Ukuran foto bukti maksimal 5 MB.');
+    }
+    if ($err !== UPLOAD_ERR_OK || empty($file['tmp_name']) || !is_uploaded_file($file['tmp_name'])) {
+        throw new InvalidArgumentException('Gagal memproses foto dari kamera. Silakan ambil foto ulang.');
+    }
+
+    $size = (int)($file['size'] ?? 0);
+    if ($size <= 0 || $size > 5 * 1024 * 1024) {
+        throw new InvalidArgumentException('Ukuran foto bukti harus antara 1 KB hingga 5 MB.');
+    }
+
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $mime  = (string)$finfo->file($file['tmp_name']);
+    $allowedMimes = [
+        'image/jpeg' => 'jpg',
+        'image/png'  => 'png',
+        'image/webp' => 'webp',
+    ];
+    if (!isset($allowedMimes[$mime]) || @getimagesize($file['tmp_name']) === false) {
+        throw new InvalidArgumentException('Format foto kamera tidak valid.');
+    }
+
+    $targetDir = __DIR__ . '/../uploads/serah_terima';
+    if (!is_dir($targetDir) && !mkdir($targetDir, 0755, true) && !is_dir($targetDir)) {
+        throw new RuntimeException('Direktori penyimpanan foto bukti gagal dibuat.');
+    }
+
+    $htaccess = $targetDir . '/.htaccess';
+    if (!is_file($htaccess)) {
+        @file_put_contents($htaccess, "Require all denied\n");
+    }
+
+    $safeJenis = $jenis === 'pengembalian' ? 'pengembalian' : 'penyerahan';
+    $safeKode  = preg_replace('/[^A-Za-z0-9\-]/', '', $idSewa) ?: 'SEWA';
+    $filename  = sprintf(
+        'st_%s_%s_%s_%s.%s',
+        $safeJenis,
+        $safeKode,
+        date('YmdHis'),
+        bin2hex(random_bytes(4)),
+        $allowedMimes[$mime]
+    );
+    $destPath = $targetDir . '/' . $filename;
+
+    if (!move_uploaded_file($file['tmp_name'], $destPath)) {
+        throw new RuntimeException('Gagal menyimpan file foto bukti ke server.');
+    }
+
+    return 'uploads/serah_terima/' . $filename;
+}
+
+function catat_serah_terima(
+    PDO $pdo,
+    string $idSewa,
+    int $idOperator,
+    string $jenis,
+    string $fotoBukti,
+    string $kondisi = 'baik',
+    ?string $catatan = null
+): void {
+    if (trim($fotoBukti) === '') {
+        throw new InvalidArgumentException('Foto bukti serah terima wajib disertakan.');
+    }
+
     $stmt = $pdo->prepare(
         'INSERT INTO log_serah_terima (id_sewa, id_operator, jenis_log, foto_bukti, kondisi_unit, catatan)
-         VALUES (:sewa, :op, :jenis, NULL, :kondisi, :catatan)'
+         VALUES (:sewa, :op, :jenis, :foto, :kondisi, :catatan)'
     );
     $stmt->execute([
         'sewa'    => $idSewa,
         'op'      => $idOperator,
         'jenis'   => $jenis,
+        'foto'    => $fotoBukti,
         'kondisi' => $kondisi,
         'catatan' => $catatan,
     ]);
@@ -99,9 +176,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    $action   = (string)($_POST['action'] ?? '');
-    $rentalId = trim((string)($_POST['id_sewa'] ?? ''));
-    $via      = ($_POST['via'] ?? '') === 'scan' ? 'scan' : 'manual';
+    $action              = (string)($_POST['action'] ?? '');
+    $rentalId            = trim((string)($_POST['id_sewa'] ?? ''));
+    $via                 = ($_POST['via'] ?? '') === 'scan' ? 'scan' : 'manual';
+    $uploadedFotoAbsPath = null;
 
     try {
         if ($action === 'create_onsite') {
@@ -433,6 +511,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     );
                 }
 
+                // Wajib ambil foto bukti penyerahan langsung dari kamera operator
+                $fotoBuktiRel        = simpan_foto_serah_terima($_FILES, $rentalId, 'penyerahan');
+                $uploadedFotoAbsPath = __DIR__ . '/../' . $fotoBuktiRel;
+
                 $update = $pdo->prepare(
                     "UPDATE penyewaan
                      SET status_sewa = 'aktif', status_verifikasi_jaminan = 'terverifikasi',
@@ -457,10 +539,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $allocStmt = $pdo->prepare('SELECT id_unit FROM penyewaan_unit WHERE id_sewa = :id');
                 $allocStmt->execute(['id' => $rentalId]);
                 sync_unit_status($pdo, $allocStmt->fetchAll(PDO::FETCH_COLUMN), 'disewa');
-                catat_serah_terima($pdo, $rentalId, (int)$user['id_user'], 'penyerahan', 'baik', 'Serah terima unit (' . $via . ')');
+                catat_serah_terima($pdo, $rentalId, (int)$user['id_user'], 'penyerahan', $fotoBuktiRel, 'baik', 'Serah terima unit (' . $via . ')');
                 catat_audit($pdo, (int)$user['id_user'], 'serah_terima', $rentalId, [
                     'via'             => $via,
                     'kode_dicocokkan' => $booking['tipe_layanan'] !== 'ditempat',
+                    'foto_bukti'      => $fotoBuktiRel,
                     'cek'             => ['identitas', 'jaminan', 'unit'],
                 ]);
                 admin_kirim_notifikasi(
@@ -469,7 +552,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'Masa Sewa Dimulai',
                     'Unit pesanan #' . $rentalId . ' telah diserahkan dan masa sewa aktif.'
                 );
-                $message = 'Unit diserahkan dan masa sewa telah diaktifkan.';
+                $message = 'Unit diserahkan, foto bukti tersimpan, dan masa sewa telah diaktifkan.';
             } else {
                 throw new InvalidArgumentException('Tahap pesanan ini tidak dapat dilanjutkan.');
             }
@@ -505,22 +588,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $isPaid   = ($booking['status_bayar'] ?? 'belum_bayar') === 'lunas';
 
             if ($isOnsite) {
-                if (!$isPaid) {
-                    if (empty($_POST['konfirmasi_bayar_ditempat'])) {
-                        throw new InvalidArgumentException('Konfirmasi pembayaran pelanggan terlebih dahulu sebelum menyelesaikan sewa di tempat.');
-                    }
-                    $payDone = $pdo->prepare(
-                        "UPDATE pembayaran
-                         SET status_bayar = 'lunas',
-                             id_operator_verifikasi = :operator,
-                             waktu_bayar = COALESCE(waktu_bayar, CURRENT_TIMESTAMP),
-                             waktu_verifikasi = CURRENT_TIMESTAMP
-                         WHERE id_sewa = :id"
-                    );
-                    $payDone->execute([
-                        'operator' => (int)$user['id_user'],
-                        'id'       => $rentalId,
-                    ]);
+                if (!$isPaid && empty($_POST['konfirmasi_bayar_ditempat'])) {
+                    throw new InvalidArgumentException('Konfirmasi pembayaran pelanggan terlebih dahulu sebelum menyelesaikan sewa di tempat.');
                 }
             } else {
                 if (!kode_cocok((string)($_POST['kode_pesanan'] ?? ''), $booking['id_sewa'])) {
@@ -532,6 +601,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($booking['status_verifikasi_jaminan'] === 'terverifikasi' && empty($_POST['confirm_jaminan_kembali'])) {
                     throw new InvalidArgumentException('Konfirmasi dulu bahwa jaminan asli sudah dikembalikan ke pelanggan.');
                 }
+            }
+
+            // Wajib ambil foto bukti pengembalian langsung dari kamera operator
+            $fotoBuktiRel        = simpan_foto_serah_terima($_FILES, $rentalId, 'pengembalian');
+            $uploadedFotoAbsPath = __DIR__ . '/../' . $fotoBuktiRel;
+
+            if ($isOnsite && !$isPaid) {
+                $payDone = $pdo->prepare(
+                    "UPDATE pembayaran
+                     SET status_bayar = 'lunas',
+                         id_operator_verifikasi = :operator,
+                         waktu_bayar = COALESCE(waktu_bayar, CURRENT_TIMESTAMP),
+                         waktu_verifikasi = CURRENT_TIMESTAMP
+                     WHERE id_sewa = :id"
+                );
+                $payDone->execute([
+                    'operator' => (int)$user['id_user'],
+                    'id'       => $rentalId,
+                ]);
             }
 
             $allocStmt = $pdo->prepare('SELECT id_unit FROM penyewaan_unit WHERE id_sewa = :id');
@@ -561,7 +649,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $preferState = $condition === 'baik' ? 'tersedia' : $condition;
             sync_unit_status($pdo, $allocatedUnits, $preferState);
             $logCondition = $condition === 'maintenance' ? 'maint' : $condition;
-            catat_serah_terima($pdo, $rentalId, (int)$user['id_user'], 'pengembalian', $logCondition, 'Pengembalian unit (' . $via . ')');
+            catat_serah_terima($pdo, $rentalId, (int)$user['id_user'], 'pengembalian', $fotoBuktiRel, $logCondition, 'Pengembalian unit (' . $via . ')');
 
             if ($lateHours > 0) {
                 $totalDenda = $lateHours * $rateDenda;
@@ -593,12 +681,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             catat_audit($pdo, (int)$user['id_user'], 'terima_unit', $rentalId, [
-                'via'                    => $via,
-                'kondisi'                => $condition,
-                'kode_dicocokkan'        => !$isOnsite,
+                'via'                     => $via,
+                'kondisi'                 => $condition,
+                'kode_dicocokkan'         => !$isOnsite,
+                'foto_bukti'              => $fotoBuktiRel,
                 'bayar_ditempat_dilunasi' => $isOnsite && !$isPaid,
-                'terlambat_jam'          => $lateHours,
-                'denda_dibayar'          => $lateHours > 0 && !empty($_POST['denda_dibayar']),
+                'terlambat_jam'           => $lateHours,
+                'denda_dibayar'           => $lateHours > 0 && !empty($_POST['denda_dibayar']),
             ]);
             admin_kirim_notifikasi(
                 $pdo,
@@ -612,8 +701,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($isOnsite) {
                 admin_flash(
                     !$isPaid
-                        ? 'Pembayaran sewa di tempat dicatat lunas. Check-Out selesai dan unit kembali tersedia.'
-                        : 'Check-Out sewa di tempat selesai dan unit kembali tersedia.'
+                        ? 'Pembayaran sewa di tempat dicatat lunas. Check-Out selesai, foto bukti tersimpan, dan unit kembali tersedia.'
+                        : 'Check-Out sewa di tempat selesai, foto bukti tersimpan, dan unit kembali tersedia.'
                 );
             } else {
                 $fineMessage = '';
@@ -623,7 +712,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         ? ' Pembayaran denda sudah diterima dan dicatat lunas.'
                         : ' Denda belum dibayar dan masuk daftar tunggakan.';
                 }
-                admin_flash('Check-Out berhasil.' . $fineMessage);
+                admin_flash('Check-Out berhasil dan foto bukti tersimpan.' . $fineMessage);
             }
         } elseif ($action === 'pay_fine') {
             if ($rentalId === '' || strlen($rentalId) > 30) {
@@ -707,9 +796,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } catch (InvalidArgumentException $exception) {
         if ($pdo->inTransaction()) $pdo->rollBack();
+        if ($uploadedFotoAbsPath && is_file($uploadedFotoAbsPath)) @unlink($uploadedFotoAbsPath);
+        admin_flash($exception->getMessage());
+    } catch (RuntimeException $exception) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        if ($uploadedFotoAbsPath && is_file($uploadedFotoAbsPath)) @unlink($uploadedFotoAbsPath);
+        error_log('Simpan foto serah terima gagal: ' . $exception->getMessage());
         admin_flash($exception->getMessage());
     } catch (PDOException $exception) {
         if ($pdo->inTransaction()) $pdo->rollBack();
+        if ($uploadedFotoAbsPath && is_file($uploadedFotoAbsPath)) @unlink($uploadedFotoAbsPath);
         error_log('Proses penyewaan admin gagal: ' . $exception->getMessage());
         admin_flash(
             ($exception->errorInfo[0] ?? '') === '23P01'
@@ -944,6 +1040,31 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
         font-size: 0.8rem;
         color: #6b7280;
         text-align: left;
+    }
+    .cam-stage {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 4 / 3;
+        max-height: 250px;
+        background: #111827;
+        border-radius: 0.75rem;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .cam-stage video,
+    .cam-stage img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+    .cam-placeholder {
+        color: #9ca3af;
+        text-align: center;
+        padding: 1rem;
+        font-size: 0.85rem;
     }
 </style>
 
@@ -1481,7 +1602,6 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
             <?php if (!$unpaidFines): ?>
                 <p class="text-muted mb-0">Tidak ada denda yang menunggu pembayaran.</p>
             <?php else: ?>
-                <!-- Tampilan Mobile: Kartu Vertikal -->
                 <div class="d-md-none d-flex flex-column gap-3" id="listDendaBelumMobile">
                     <?php foreach ($unpaidFines as $fine):
                         $kodePendekDenda = substr($fine['id_sewa'], (int)strrpos('-' . $fine['id_sewa'], '-'));
@@ -1777,14 +1897,14 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
 
     <div class="modal fade" id="modalCheckout" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
-            <form method="post" id="formCheckout" action="<?= admin_escape($returnUrl) ?>" class="modal-content rounded-4 border-0">
+            <form method="post" id="formCheckout" enctype="multipart/form-data" action="<?= admin_escape($returnUrl) ?>" class="modal-content rounded-4 border-0">
                 <div class="modal-header border-0 pb-0">
                     <div>
                         <h5 class="modal-title fw-bold">
                             <span id="coTitleText">Terima Unit Kembali</span> <span id="coId" class="text-primary"></span>
                             <span id="coViaScan" class="badge bg-success-subtle text-success d-none"><i class="bi bi-upc-scan me-1"></i>Dari scan</span>
                         </h5>
-                        <small class="text-muted" id="coSubtitleText">Cocokkan pelanggan dengan pesanan, periksa unit, lalu centang.</small>
+                        <small class="text-muted" id="coSubtitleText">Cocokkan pelanggan dengan pesanan, ambil foto bukti unit dengan kamera, lalu centang.</small>
                     </div>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
                 </div>
@@ -1826,7 +1946,7 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
 
                     <div id="coOnsiteLunasInfo" class="alert alert-success rounded-3 small mb-3 d-none">
                         <i class="bi bi-check-circle-fill me-1"></i>
-                        Pembayaran sewa di tempat <strong>sudah lunas</strong>. Klik <strong>Konfirmasi Check-Out</strong> untuk menyelesaikan sesi dan mengembalikan unit menjadi <strong>Tersedia</strong>.
+                        Pembayaran sewa di tempat <strong>sudah lunas</strong>. Ambil foto bukti kondisi unit dengan kamera, lalu klik <strong>Konfirmasi Check-Out</strong>.
                     </div>
 
                     <div id="coKodeWrap" class="mb-3">
@@ -1843,6 +1963,37 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
                             <option value="maintenance">Perlu Maintenance</option>
                             <option value="rusak">Rusak</option>
                         </select>
+                    </div>
+
+                    <div class="mb-3 p-3 rounded-3 border bg-light">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="fw-bold small text-dark">
+                                <i class="bi bi-camera-video-fill text-primary me-1"></i>Foto Kamera Bukti Pengembalian <span class="text-danger">*</span>
+                            </span>
+                            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill py-0 px-2" id="coCamSwitchBtn">
+                                <i class="bi bi-arrow-repeat me-1"></i>Ganti Kamera
+                            </button>
+                        </div>
+                        <input type="file" id="coFotoBukti" name="foto_bukti" accept="image/jpeg" class="d-none">
+                        <div class="cam-stage mb-2">
+                            <div class="cam-placeholder" id="coCamPlaceholder">
+                                <i class="bi bi-camera fs-3 d-block mb-1"></i>Menyiapkan kamera...
+                            </div>
+                            <video id="coCamVideo" autoplay playsinline muted class="d-none"></video>
+                            <img id="coCamPreview" alt="Hasil foto bukti pengembalian" class="d-none">
+                        </div>
+                        <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-primary btn-sm rounded-pill flex-fill fw-semibold" id="coCamCaptureBtn" disabled>
+                                <i class="bi bi-camera-fill me-1"></i> Ambil Foto
+                            </button>
+                            <button type="button" class="btn btn-outline-warning btn-sm rounded-pill flex-fill fw-semibold d-none" id="coCamRetakeBtn">
+                                <i class="bi bi-arrow-counterclockwise me-1"></i> Foto Ulang
+                            </button>
+                            <button type="button" class="btn btn-outline-primary btn-sm rounded-pill flex-fill fw-semibold d-none" id="coCamRetryBtn">
+                                <i class="bi bi-camera-video me-1"></i> Buka Kamera
+                            </button>
+                        </div>
+                        <div class="small mt-2" id="coCamStatus"></div>
                     </div>
 
                     <div class="cek-wajib" id="coCekWajibWrap">
@@ -1875,7 +2026,7 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
 
     <div class="modal fade" id="modalBayarDitempat" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
-            <form method="post" action="<?= admin_escape($returnUrl) ?>" class="modal-content rounded-4 border-0">
+            <form method="post" id="formBayarDitempat" enctype="multipart/form-data" action="<?= admin_escape($returnUrl) ?>" class="modal-content rounded-4 border-0">
                 <div class="modal-header border-0 pb-0">
                     <div>
                         <h5 class="modal-title fw-bold text-warning-emphasis">
@@ -1919,7 +2070,7 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
                         </p>
                     </div>
 
-                    <div>
+                    <div class="mb-3">
                         <label class="form-label fw-bold small text-muted" for="bdtKondisi">Kondisi Unit Saat Selesai</label>
                         <select class="form-select" id="bdtKondisi" name="kondisi_unit" required>
                             <option value="baik" selected>Baik (Unit kembali tersedia)</option>
@@ -1927,12 +2078,43 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
                             <option value="rusak">Rusak</option>
                         </select>
                     </div>
+
+                    <div class="p-3 rounded-3 border bg-light">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="fw-bold small text-dark">
+                                <i class="bi bi-camera-video-fill text-primary me-1"></i>Foto Kamera Bukti Pengembalian <span class="text-danger">*</span>
+                            </span>
+                            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill py-0 px-2" id="bdtCamSwitchBtn">
+                                <i class="bi bi-arrow-repeat me-1"></i>Ganti Kamera
+                            </button>
+                        </div>
+                        <input type="file" id="bdtFotoBukti" name="foto_bukti" accept="image/jpeg" class="d-none">
+                        <div class="cam-stage mb-2">
+                            <div class="cam-placeholder" id="bdtCamPlaceholder">
+                                <i class="bi bi-camera fs-3 d-block mb-1"></i>Menyiapkan kamera...
+                            </div>
+                            <video id="bdtCamVideo" autoplay playsinline muted class="d-none"></video>
+                            <img id="bdtCamPreview" alt="Hasil foto bukti pengembalian" class="d-none">
+                        </div>
+                        <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-primary btn-sm rounded-pill flex-fill fw-semibold" id="bdtCamCaptureBtn" disabled>
+                                <i class="bi bi-camera-fill me-1"></i> Ambil Foto
+                            </button>
+                            <button type="button" class="btn btn-outline-warning btn-sm rounded-pill flex-fill fw-semibold d-none" id="bdtCamRetakeBtn">
+                                <i class="bi bi-arrow-counterclockwise me-1"></i> Foto Ulang
+                            </button>
+                            <button type="button" class="btn btn-outline-primary btn-sm rounded-pill flex-fill fw-semibold d-none" id="bdtCamRetryBtn">
+                                <i class="bi bi-camera-video me-1"></i> Buka Kamera
+                            </button>
+                        </div>
+                        <div class="small mt-2" id="bdtCamStatus"></div>
+                    </div>
                 </div>
                 <div class="modal-footer border-0 pt-0 justify-content-between">
                     <button type="button" class="btn btn-outline-danger rounded-pill px-3" data-bs-dismiss="modal">
                         <i class="bi bi-x-circle me-1"></i> Belum Bayar
                     </button>
-                    <button type="submit" class="btn btn-success rounded-pill px-4 fw-bold">
+                    <button type="submit" id="bdtSubmit" class="btn btn-success rounded-pill px-4 fw-bold" disabled>
                         <i class="bi bi-check-circle-fill me-1"></i> Sudah Bayar (Lunas) & Selesai
                     </button>
                 </div>
@@ -2042,13 +2224,13 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
 
     <div class="modal fade" id="modalSerahkan" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
-            <form method="post" id="formSerahkan" action="<?= admin_escape($returnUrl) ?>" class="modal-content rounded-4 border-0">
+            <form method="post" id="formSerahkan" enctype="multipart/form-data" action="<?= admin_escape($returnUrl) ?>" class="modal-content rounded-4 border-0">
                 <div class="modal-header border-0 pb-0">
                     <div>
                         <h5 class="modal-title fw-bold">Serah Terima Unit <span id="shId" class="text-primary"></span>
                             <span id="shViaScan" class="badge bg-success-subtle text-success d-none"><i class="bi bi-upc-scan me-1"></i>Dari scan</span>
                         </h5>
-                        <small class="text-muted">Cocokkan pelanggan dengan pesanan, lalu centang pemeriksaan sebelum menyerahkan unit.</small>
+                        <small class="text-muted">Cocokkan pelanggan dengan pesanan, ambil foto bukti langsung dengan kamera, lalu centang pemeriksaan.</small>
                     </div>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
                 </div>
@@ -2107,6 +2289,38 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
                                 <div class="small mt-1" id="shKodeStatus"></div>
                                 <div class="small text-muted mt-2">Minta pelanggan menunjukkan QR/barcode pesanannya. Scan memakai tombol <strong>Scan Barcode</strong> atau scanner USB.</div>
                             </div>
+
+                            <div class="p-3 rounded-3 border bg-light mt-3">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <span class="fw-bold small text-dark">
+                                        <i class="bi bi-camera-video-fill text-primary me-1"></i>Foto Kamera Serah Terima <span class="text-danger">*</span>
+                                    </span>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill py-0 px-2" id="shCamSwitchBtn">
+                                        <i class="bi bi-arrow-repeat me-1"></i>Ganti Kamera
+                                    </button>
+                                </div>
+                                <input type="file" id="shFotoBukti" name="foto_bukti" accept="image/jpeg" class="d-none">
+                                <div class="cam-stage mb-2">
+                                    <div class="cam-placeholder" id="shCamPlaceholder">
+                                        <i class="bi bi-camera fs-3 d-block mb-1"></i>Menyiapkan kamera...
+                                    </div>
+                                    <video id="shCamVideo" autoplay playsinline muted class="d-none"></video>
+                                    <img id="shCamPreview" alt="Hasil foto bukti serah terima" class="d-none">
+                                </div>
+                                <div class="d-flex gap-2">
+                                    <button type="button" class="btn btn-primary btn-sm rounded-pill flex-fill fw-semibold" id="shCamCaptureBtn" disabled>
+                                        <i class="bi bi-camera-fill me-1"></i> Ambil Foto
+                                    </button>
+                                    <button type="button" class="btn btn-outline-warning btn-sm rounded-pill flex-fill fw-semibold d-none" id="shCamRetakeBtn">
+                                        <i class="bi bi-arrow-counterclockwise me-1"></i> Foto Ulang
+                                    </button>
+                                    <button type="button" class="btn btn-outline-primary btn-sm rounded-pill flex-fill fw-semibold d-none" id="shCamRetryBtn">
+                                        <i class="bi bi-camera-video me-1"></i> Buka Kamera
+                                    </button>
+                                </div>
+                                <div class="small mt-2" id="shCamStatus"></div>
+                            </div>
+
                             <div id="shNoticeDiantar" class="alert alert-warning small mt-3 mb-0 d-none">
                                 <i class="bi bi-truck me-1"></i> Status masih <strong>Sedang Diantar</strong>. Menyerahkan unit sekarang otomatis mencatat bahwa unit sudah tiba.
                             </div>
@@ -2241,6 +2455,239 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
         const bersih = (v) => String(v || '').trim().toUpperCase();
         const BRANCH_ID = <?= (int)$branchId ?>;
         const rupiah = (n) => 'Rp ' + Math.round(n).toLocaleString('id-ID');
+
+        function setupRealtimeCamera({
+            prefix,
+            formId,
+            onChange
+        }) {
+            const fileInput = $(prefix + 'FotoBukti');
+            const placeholder = $(prefix + 'CamPlaceholder');
+            const video = $(prefix + 'CamVideo');
+            const preview = $(prefix + 'CamPreview');
+            const captureBtn = $(prefix + 'CamCaptureBtn');
+            const retakeBtn = $(prefix + 'CamRetakeBtn');
+            const retryBtn = $(prefix + 'CamRetryBtn');
+            const switchBtn = $(prefix + 'CamSwitchBtn');
+            const status = $(prefix + 'CamStatus');
+            const formEl = $(formId);
+
+            const state = {
+                valid: false,
+                stream: null,
+                objectUrl: null,
+                facingMode: 'environment',
+                starting: false,
+            };
+
+            function setStatus(text, cls = 'text-muted') {
+                if (!status) return;
+                status.className = 'small mt-2 ' + cls;
+                status.textContent = text;
+            }
+
+            function clearCapturedFile() {
+                state.valid = false;
+                if (fileInput) fileInput.value = '';
+                if (state.objectUrl) {
+                    URL.revokeObjectURL(state.objectUrl);
+                    state.objectUrl = null;
+                }
+                if (preview) {
+                    preview.removeAttribute('src');
+                    preview.classList.add('d-none');
+                }
+                if (typeof onChange === 'function') onChange(false);
+            }
+
+            function stopStream() {
+                if (state.stream) {
+                    state.stream.getTracks().forEach((track) => {
+                        try {
+                            track.stop();
+                        } catch (e) {}
+                    });
+                    state.stream = null;
+                }
+                if (video) {
+                    video.pause();
+                    video.srcObject = null;
+                    video.classList.add('d-none');
+                }
+            }
+
+            async function startCamera() {
+                if (state.starting || state.valid) return;
+                stopStream();
+
+                if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    if (placeholder) {
+                        placeholder.classList.remove('d-none');
+                        placeholder.innerHTML = '<i class="bi bi-shield-lock fs-3 d-block mb-1 text-warning"></i>Kamera hanya bisa diakses melalui HTTPS atau localhost.';
+                    }
+                    if (captureBtn) captureBtn.disabled = true;
+                    if (retryBtn) retryBtn.classList.remove('d-none');
+                    setStatus('Browser memblokir akses kamera pada koneksi non-HTTPS.', 'text-danger fw-semibold');
+                    return;
+                }
+
+                state.starting = true;
+                if (placeholder) {
+                    placeholder.classList.remove('d-none');
+                    placeholder.innerHTML = '<i class="bi bi-camera fs-3 d-block mb-1"></i>Membuka kamera...';
+                }
+                if (captureBtn) {
+                    captureBtn.classList.remove('d-none');
+                    captureBtn.disabled = true;
+                }
+                if (retakeBtn) retakeBtn.classList.add('d-none');
+                if (retryBtn) retryBtn.classList.add('d-none');
+                setStatus('Menghubungkan ke kamera perangkat...', 'text-muted');
+
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({
+                        video: {
+                            facingMode: {
+                                ideal: state.facingMode
+                            },
+                            width: {
+                                ideal: 1280
+                            },
+                            height: {
+                                ideal: 960
+                            }
+                        },
+                        audio: false
+                    });
+                    state.stream = stream;
+                    if (video) {
+                        video.srcObject = stream;
+                        await video.play();
+                        video.classList.remove('d-none');
+                    }
+                    if (placeholder) placeholder.classList.add('d-none');
+                    if (captureBtn) captureBtn.disabled = false;
+                    setStatus('Kamera aktif. Arahkan ke unit/serah terima lalu tekan Ambil Foto.', 'text-muted');
+                } catch (err) {
+                    stopStream();
+                    if (placeholder) {
+                        placeholder.classList.remove('d-none');
+                        placeholder.innerHTML = '<i class="bi bi-camera-video-off fs-3 d-block mb-1 text-danger"></i>Kamera tidak dapat diakses';
+                    }
+                    if (captureBtn) captureBtn.disabled = true;
+                    if (retryBtn) retryBtn.classList.remove('d-none');
+                    setStatus('Izin kamera ditolak atau kamera sedang dipakai aplikasi lain. Izinkan kamera lalu klik Buka Kamera.', 'text-danger fw-semibold');
+                } finally {
+                    state.starting = false;
+                }
+            }
+
+            function capturePhoto() {
+                if (!video || !state.stream || video.videoWidth <= 0 || video.videoHeight <= 0) {
+                    setStatus('Kamera belum siap. Tunggu sebentar lalu coba lagi.', 'text-danger fw-semibold');
+                    return;
+                }
+
+                const maxDim = 1280;
+                let w = video.videoWidth;
+                let h = video.videoHeight;
+                if (w > maxDim || h > maxDim) {
+                    if (w >= h) {
+                        h = Math.round((h * maxDim) / w);
+                        w = maxDim;
+                    } else {
+                        w = Math.round((w * maxDim) / h);
+                        h = maxDim;
+                    }
+                }
+
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(video, 0, 0, w, h);
+
+                canvas.toBlob((blob) => {
+                    if (!blob || !fileInput) {
+                        setStatus('Gagal menangkap gambar dari kamera. Silakan coba lagi.', 'text-danger fw-semibold');
+                        return;
+                    }
+
+                    const fileName = `bukti_${prefix}_${Date.now()}.jpg`;
+                    const file = new File([blob], fileName, {
+                        type: 'image/jpeg',
+                        lastModified: Date.now()
+                    });
+
+                    const dt = new DataTransfer();
+                    dt.items.add(file);
+                    fileInput.files = dt.files;
+
+                    stopStream();
+                    if (placeholder) placeholder.classList.add('d-none');
+
+                    state.objectUrl = URL.createObjectURL(blob);
+                    if (preview) {
+                        preview.src = state.objectUrl;
+                        preview.classList.remove('d-none');
+                    }
+
+                    if (captureBtn) captureBtn.classList.add('d-none');
+                    if (retakeBtn) retakeBtn.classList.remove('d-none');
+                    if (retryBtn) retryBtn.classList.add('d-none');
+
+                    state.valid = true;
+                    const kb = Math.max(1, Math.round(blob.size / 1024));
+                    setStatus(`\u2714 Foto kamera berhasil diambil (${kb} KB).`, 'text-success fw-semibold');
+                    if (typeof onChange === 'function') onChange(true);
+                }, 'image/jpeg', 0.88);
+            }
+
+            function reset() {
+                stopStream();
+                clearCapturedFile();
+                if (placeholder) {
+                    placeholder.classList.remove('d-none');
+                    placeholder.innerHTML = '<i class="bi bi-camera fs-3 d-block mb-1"></i>Menyiapkan kamera...';
+                }
+                if (captureBtn) {
+                    captureBtn.classList.remove('d-none');
+                    captureBtn.disabled = true;
+                }
+                if (retakeBtn) retakeBtn.classList.add('d-none');
+                if (retryBtn) retryBtn.classList.add('d-none');
+                setStatus('');
+            }
+
+            captureBtn?.addEventListener('click', capturePhoto);
+            retakeBtn?.addEventListener('click', () => {
+                clearCapturedFile();
+                startCamera();
+            });
+            retryBtn?.addEventListener('click', () => {
+                clearCapturedFile();
+                startCamera();
+            });
+            switchBtn?.addEventListener('click', () => {
+                state.facingMode = state.facingMode === 'environment' ? 'user' : 'environment';
+                clearCapturedFile();
+                startCamera();
+            });
+
+            formEl?.addEventListener('submit', (e) => {
+                if (!state.valid || !fileInput || !fileInput.files || fileInput.files.length === 0) {
+                    e.preventDefault();
+                    setStatus('Ambil foto bukti langsung menggunakan kamera terlebih dahulu.', 'text-danger fw-semibold');
+                }
+            });
+
+            return {
+                start: startCamera,
+                stop: stopStream,
+                reset,
+                isValid: () => state.valid && Boolean(fileInput && fileInput.files && fileInput.files.length > 0),
+            };
+        }
 
         function createPageItem(label, targetPage, onSelect, disabled = false, active = false) {
             const li = document.createElement('li');
@@ -2488,13 +2935,20 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
             return cocok;
         }
 
+        const shCamCtrl = setupRealtimeCamera({
+            prefix: 'sh',
+            formId: 'formSerahkan',
+            onChange: () => cekSerahkan()
+        });
+
         function cekSerahkan() {
             const m = $('modalSerahkan');
             const butuhKode = m.dataset.butuhKode === '1';
             const kodeOk = !butuhKode || tampilStatusKode($('shKodeStatus'), $('shKode').value, m.dataset.id);
             const jaminanWrapSembunyi = $('shCekJaminanWrap').classList.contains('d-none');
             const cekOk = $('shCekIdentitas').checked && $('shCekUnit').checked && (jaminanWrapSembunyi || $('shCekJaminan').checked);
-            $('shSubmit').disabled = !(kodeOk && cekOk);
+            const fotoOk = shCamCtrl.isValid();
+            $('shSubmit').disabled = !(kodeOk && cekOk && fotoOk);
         }
 
         function isiSerahkan(item) {
@@ -2524,6 +2978,7 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
             $('shKodeWrap').classList.toggle('d-none', d.butuhKode !== '1');
             $('shKode').value = '';
             $('shKode').readOnly = false;
+            shCamCtrl.reset();
             ['shCekIdentitas', 'shCekJaminan', 'shCekUnit'].forEach(id => {
                 $(id).checked = false;
             });
@@ -2543,19 +2998,28 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
         });
         $('modalSerahkan').addEventListener('shown.bs.modal', () => {
             if (!$('shKode').readOnly && $('modalSerahkan').dataset.butuhKode === '1') $('shKode').focus();
+            shCamCtrl.start();
+        });
+        $('modalSerahkan').addEventListener('hidden.bs.modal', () => shCamCtrl.reset());
+
+        const coCamCtrl = setupRealtimeCamera({
+            prefix: 'co',
+            formId: 'formCheckout',
+            onChange: () => cekCheckout()
         });
 
         function cekCheckout() {
             const m = $('modalCheckout');
+            const fotoOk = coCamCtrl.isValid();
             if (m.dataset.isOnsite === '1') {
-                $('coSubmit').disabled = false;
+                $('coSubmit').disabled = !fotoOk;
                 return;
             }
             const butuhKode = m.dataset.butuhKode === '1';
             const kodeOk = !butuhKode || tampilStatusKode($('coKodeStatus'), $('coKode').value, m.dataset.id);
             const jaminanWrapSembunyi = $('coCekJaminanWrap').classList.contains('d-none');
             const cekOk = $('coCekUnit').checked && (jaminanWrapSembunyi || $('coCekJaminan').checked);
-            $('coSubmit').disabled = !(kodeOk && cekOk);
+            $('coSubmit').disabled = !(kodeOk && cekOk && fotoOk);
         }
 
         function tampilkanEstimasiDenda(d) {
@@ -2577,6 +3041,14 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
             $('coFineRow').classList.remove('d-none');
         }
 
+        const bdtCamCtrl = setupRealtimeCamera({
+            prefix: 'bdt',
+            formId: 'formBayarDitempat',
+            onChange: (valid) => {
+                if ($('bdtSubmit')) $('bdtSubmit').disabled = !valid;
+            }
+        });
+
         function isiBayarDitempatModal(item) {
             const d = item.dataset;
             $('bdtId').textContent = d.id;
@@ -2587,7 +3059,10 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
             $('bdtDurasi').textContent = d.durasi;
             $('bdtTotal').textContent = d.total;
             $('bdtKondisi').value = 'baik';
+            bdtCamCtrl.reset();
         }
+        $('modalBayarDitempat').addEventListener('shown.bs.modal', () => bdtCamCtrl.start());
+        $('modalBayarDitempat').addEventListener('hidden.bs.modal', () => bdtCamCtrl.reset());
 
         function isiCheckout(item) {
             const d = item.dataset;
@@ -2599,8 +3074,8 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
 
             $('coTitleText').textContent = isOnsite ? 'Check-Out Sewa Di Tempat' : 'Terima Unit Kembali';
             $('coSubtitleText').textContent = isOnsite ?
-                'Selesaikan sesi bermain di tempat dan kembalikan status unit menjadi tersedia.' :
-                'Cocokkan pelanggan dengan pesanan, periksa unit, lalu centang.';
+                'Ambil foto bukti kondisi unit dengan kamera, lalu selesaikan sesi bermain di tempat.' :
+                'Cocokkan pelanggan dengan pesanan, ambil foto bukti unit dengan kamera, lalu centang.';
 
             $('coId').textContent = d.id;
             $('coInputId').value = d.id;
@@ -2612,6 +3087,7 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
             $('coSerial').textContent = d.serial;
             $('coRencana').textContent = d.jamHabis;
             $('coKondisi').value = 'baik';
+            coCamCtrl.reset();
 
             $('coBayarRow').classList.toggle('d-none', !isOnsite);
             $('coStatusBayarText').textContent = d.statusBayar + ' (' + d.total + ')';
@@ -2632,6 +3108,7 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
             $('coCekJaminan').disabled = !adaJaminan;
             cekCheckout();
         }
+        $('modalCheckout').addEventListener('hidden.bs.modal', () => coCamCtrl.reset());
 
         document.querySelectorAll('.btn-open-checkout').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -2658,6 +3135,7 @@ admin_page_header('Penyewaan', $scanShortcut ? 'scanner' : 'rentals', $branch, $
             if ($('modalCheckout').dataset.isOnsite !== '1' && !$('coKode').readOnly && $('modalCheckout').dataset.butuhKode === '1') {
                 $('coKode').focus();
             }
+            coCamCtrl.start();
         });
 
         $('vBtnTolak')?.addEventListener('click', () => {
