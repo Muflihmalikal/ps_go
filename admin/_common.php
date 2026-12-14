@@ -151,8 +151,7 @@ function admin_menu($role)
             ),
             $g(
                 'Aset Cabang',
-                $m('Inventaris Unit PS', 'bi-box-seam', 'unit-ps.php', 'units'),
-                $m('Status Paket Cabang', 'bi-toggles', 'status-paket.php', 'packages')
+                $m('Inventaris Unit PS', 'bi-box-seam', 'unit-ps.php', 'units')
             ),
             $g(
                 'Laporan & Staf',
@@ -252,7 +251,6 @@ function admin_page_header($title, $active, $branch, $branches, $branchId)
         'reports'      => 'page-laporan',
         'users'        => 'page-pengguna',
         'branches'     => 'page-cabang',
-        'packages'     => 'page-paket',
         'audit'        => 'page-audit',
         'handover'     => 'page-serah-terima',
         'scanner'      => 'page-penyewaan',
