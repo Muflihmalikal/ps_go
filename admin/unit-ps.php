@@ -677,12 +677,12 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                         $pkg = $item['raw'];
                     ?>
                         <article class="pkg-card pkg-card-selaras border rounded-4 p-3 bg-white shadow-sm" <?= $item['attrString'] ?>>
-                            <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
-                                <div class="d-flex align-items-center gap-2 min-w-0">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                <div class="d-flex align-items-center gap-2 min-w-0 flex-grow-1">
                                     <span class="badge bg-primary-subtle text-primary-emphasis text-truncate"><?= admin_escape($pkg['label_badge']) ?></span>
-                                    <small class="text-muted fw-semibold text-truncate"><?= admin_escape($pkg['kode_paket']) ?></small>
+                                    <small class="text-muted fw-semibold text-truncate min-w-0"><?= admin_escape($pkg['kode_paket']) ?></small>
                                 </div>
-                                <span class="badge <?= $item['statusBadgeClass'] ?> rounded-pill px-3 py-1 flex-shrink-0 text-nowrap"><?= $item['statusText'] ?></span>
+                                <span class="badge <?= $item['statusBadgeClass'] ?> rounded-pill px-2 py-1 flex-shrink-0 text-nowrap"><?= $item['statusText'] ?></span>
                             </div>
 
                             <div class="mb-2">
@@ -1044,7 +1044,6 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
                 </div>
                 <div class="modal-body">
-                    <!-- Form Tambah Unit Cepat -->
                     <form method="post" action="<?= admin_escape($returnUrl) ?>" class="row g-2 align-items-end bg-light p-3 rounded-3 mb-3">
                         <?= csrf_field() ?>
                         <input type="hidden" name="action" value="add_units">
