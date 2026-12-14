@@ -138,7 +138,7 @@ function admin_menu($role)
             ),
             $g(
                 'Kontrol & Akses',
-                $m('Staf & Pelanggan', 'bi-people', 'pengguna.php', ['users', 'customers']),
+                $m('Staf & Pelanggan', 'bi-people', 'pelanggan.php', ['users', 'customers']),
                 $m('Audit Log Aktivitas', 'bi-journal-text', 'audit-log.php', 'audit'),
                 $m('Log Serah Terima', 'bi-arrow-left-right', 'serah-terima.php', 'handover')
             ),
@@ -158,7 +158,7 @@ function admin_menu($role)
                 'Laporan & Staf',
                 $m('Laporan Cabang', 'bi-graph-up', 'laporan.php', 'reports'),
                 $m('Riwayat Serah Terima', 'bi-arrow-left-right', 'serah-terima.php', 'handover'),
-                $m('Operator & Pelanggan', 'bi-people', 'pengguna.php', ['users', 'customers'])
+                $m('Operator & Pelanggan', 'bi-people', 'pelanggan.php', ['users', 'customers'])
             ),
         ],
         'operator' => [
@@ -227,8 +227,16 @@ function admin_tabs_akses($active, $branchId)
     $labelStaf = (current_user()['role'] ?? '') === 'owner' ? 'Staf' : 'Operator';
     ?>
     <ul class="nav nav-tabs mb-3">
-        <li class="nav-item"><a class="nav-link <?= $active === 'users' ? 'active' : '' ?>" href="pengguna.php<?= $q ?>"><i class="bi bi-person-badge me-1"></i> <?= $labelStaf ?></a></li>
-        <li class="nav-item"><a class="nav-link <?= $active === 'customers' ? 'active' : '' ?>" href="pelanggan.php<?= $q ?>"><i class="bi bi-people me-1"></i> Pelanggan</a></li>
+        <li class="nav-item">
+            <a class="nav-link <?= $active === 'customers' ? 'active' : '' ?>" href="pelanggan.php<?= $q ?>">
+                <i class="bi bi-people me-1"></i> Pelanggan
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link <?= $active === 'users' ? 'active' : '' ?>" href="pengguna.php<?= $q ?>">
+                <i class="bi bi-person-badge me-1"></i> <?= admin_escape($labelStaf) ?>
+            </a>
+        </li>
     </ul>
 <?php
 }

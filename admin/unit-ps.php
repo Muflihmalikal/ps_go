@@ -493,6 +493,19 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
     .pkg-card-selaras {
         transition: border-color .15s ease, box-shadow .15s ease;
     }
+    #listUnitMobile {
+        overflow-x: hidden;
+    }
+    #listUnitMobile .pkg-card {
+        max-width: 100%;
+        overflow: hidden;
+    }
+    #modalUnitForm .modal-body {
+        max-height: 75vh;
+        overflow-y: auto;
+        overflow-x: hidden;
+        -webkit-overflow-scrolling: touch;
+    }
     @media (min-width: 768px) {
         .w-md-auto {
             width: auto !important;
@@ -505,14 +518,9 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
 
     @media (max-width: 767.98px) {
         .unit-filter-scroll {
-            flex-wrap: nowrap !important;
-            overflow-x: auto;
+            flex-wrap: wrap !important;
+            overflow-x: visible;
             padding-bottom: 4px;
-            scrollbar-width: none;
-        }
-
-        .unit-filter-scroll::-webkit-scrollbar {
-            display: none;
         }
 
         .unit-filter-scroll .chip,
@@ -671,10 +679,10 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                         <article class="pkg-card pkg-card-selaras border rounded-4 p-3 bg-white shadow-sm" <?= $item['attrString'] ?>>
                             <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
                                 <div class="d-flex align-items-center gap-2 min-w-0">
-                                    <span class="badge bg-primary-subtle text-primary-emphasis"><?= admin_escape($pkg['label_badge']) ?></span>
+                                    <span class="badge bg-primary-subtle text-primary-emphasis text-truncate"><?= admin_escape($pkg['label_badge']) ?></span>
                                     <small class="text-muted fw-semibold text-truncate"><?= admin_escape($pkg['kode_paket']) ?></small>
                                 </div>
-                                <span class="badge <?= $item['statusBadgeClass'] ?> rounded-pill px-3 py-1 flex-shrink-0"><?= $item['statusText'] ?></span>
+                                <span class="badge <?= $item['statusBadgeClass'] ?> rounded-pill px-3 py-1 flex-shrink-0 text-nowrap"><?= $item['statusText'] ?></span>
                             </div>
 
                             <div class="mb-2">
@@ -921,7 +929,6 @@ admin_page_header('Katalog Konsol & Paket', 'units', $branch, $branches, $branch
                                 <input type="text" class="form-control" id="uDeskripsi" name="deskripsi" placeholder="Contoh: Include 4 Stik, Full Game, Kabel HDMI & Power" required>
                             </div>
 
-                            <!-- TARIF WEEKDAY -->
                             <div class="col-md-6">
                                 <div class="p-3 bg-light rounded-3 border">
                                     <span class="badge bg-primary mb-2">Tarif Weekday (Senin - Kamis)</span>

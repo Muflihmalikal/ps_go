@@ -134,7 +134,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'id' => $targetId,
                 ]);
                 admin_flash('Role dan cabang pengguna berhasil diperbarui.');
-                } elseif ($action === 'toggle_active') {
+            } elseif ($action === 'toggle_active') {
                 $targetId = filter_var($_POST['id_user'] ?? 0, FILTER_VALIDATE_INT);
                 if (!$targetId || $targetId === (int) $user['id_user']) {
                     throw new InvalidArgumentException('Akun tersebut tidak dapat dinonaktifkan.');
@@ -151,7 +151,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare('UPDATE users SET is_active = NOT is_active, updated_at = now() WHERE id_user = :id')
                     ->execute(['id' => $targetId]);
                 admin_flash('Status akun pengguna berhasil diperbarui.');
-                } else {
+            } else {
                 throw new InvalidArgumentException('Aksi tidak dikenali.');
             }
         } catch (InvalidArgumentException $e) {
@@ -212,11 +212,67 @@ admin_page_header('Pengguna', 'users', $branch, $branches, $branchId);
     </div>
     <div class="col-12">
         <section class="card border-0 shadow-sm rounded-4">
-            <div class="card-body p-4">
+            <div class="card-body p-3 p-md-4">
                 <?php if (!$staff): ?>
                     <p class="text-muted mb-0">Belum ada pengguna staf.</p>
                 <?php else: ?>
-                    <div class="table-responsive">
+                    <div class="d-md-none d-flex flex-column gap-3" id="listStaffMobile">
+                        <?php foreach ($staff as $staffMember): ?>
+                            <article class="staff-card border rounded-4 p-3 bg-white shadow-sm">
+                                <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                    <div class="min-w-0">
+                                        <div class="fw-bold text-dark lh-sm"><?= admin_escape($staffMember['nama']) ?></div>
+                                        <small class="text-muted d-block text-break"><?= admin_escape($staffMember['email']) ?></small>
+                                    </div>
+                                    <span class="badge bg-secondary flex-shrink-0"><?= admin_escape(ucfirst($staffMember['role'])) ?></span>
+                                </div>
+
+                                <div class="d-flex justify-content-between align-items-center small border-top pt-2 mt-2 gap-2">
+                                    <span class="text-muted">Cabang: <strong class="text-dark"><?= admin_escape($staffMember['nama_cabang'] ?: 'Semua cabang') ?></strong></span>
+                                    <span><?= $staffMember['is_active'] ? '<span class="text-success fw-semibold">Aktif</span>' : '<span class="text-danger fw-semibold">Nonaktif</span>' ?></span>
+                                </div>
+
+                                <?php if ((int) $staffMember['id_user'] !== (int) $user['id_user']): ?>
+                                    <div class="border-top pt-2 mt-2 d-flex flex-column gap-2">
+                                        <form method="post" class="m-0">
+                                            <?= csrf_field() ?>
+                                            <input type="hidden" name="action" value="toggle_active">
+                                            <input type="hidden" name="id_user" value="<?= (int) $staffMember['id_user'] ?>">
+                                            <?php if ($branchId): ?><input type="hidden" name="branch_id" value="<?= $branchId ?>"><?php endif; ?>
+                                            <button class="btn btn-sm w-100 <?= $staffMember['is_active'] ? 'btn-outline-danger' : 'btn-outline-success' ?>" type="submit">
+                                                <?= $staffMember['is_active'] ? 'Nonaktifkan' : 'Aktifkan' ?>
+                                            </button>
+                                        </form>
+                                        <?php if ($role === 'owner' && in_array($staffMember['role'], ['admin', 'operator'], true)): ?>
+                                            <form method="post" class="d-flex flex-wrap gap-1 align-items-center">
+                                                <?= csrf_field() ?>
+                                                <input type="hidden" name="action" value="update">
+                                                <input type="hidden" name="id_user" value="<?= (int) $staffMember['id_user'] ?>">
+                                                <?php if ($branchId): ?><input type="hidden" name="branch_id" value="<?= $branchId ?>"><?php endif; ?>
+                                                <select class="form-select form-select-sm flex-fill" name="role" style="width:auto">
+                                                    <option value="admin" <?= $staffMember['role'] === 'admin' ? 'selected' : '' ?>>Admin</option>
+                                                    <option value="operator" <?= $staffMember['role'] === 'operator' ? 'selected' : '' ?>>Operator</option>
+                                                </select>
+                                                <select class="form-select form-select-sm flex-fill" name="id_cabang" style="width:auto">
+                                                    <?php foreach ($branches as $option): ?>
+                                                        <option value="<?= (int) $option['id_cabang'] ?>" <?= (int) $staffMember['id_cabang'] === (int) $option['id_cabang'] ? 'selected' : '' ?>><?= admin_escape($option['nama_cabang']) ?></option>
+                                                    <?php endforeach; ?>
+                                                </select>
+                                                <button class="btn btn-sm btn-outline-primary" type="submit">Simpan</button>
+                                            </form>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
+                            </article>
+                        <?php endforeach; ?>
+                    </div>
+
+                    <div class="d-flex d-md-none justify-content-between align-items-center flex-wrap gap-2 mt-3 pt-2">
+                        <small class="text-muted" id="infoStaffMobile"></small>
+                        <ul class="pagination pagination-sm mb-0" id="pagingStaffMobile"></ul>
+                    </div>
+
+                    <div class="table-responsive d-none d-md-block">
                         <table class="table align-middle mb-0">
                             <thead><tr><th>Nama</th><th>Role</th><th>Cabang</th><th>Status</th><th></th></tr></thead>
                             <tbody>
@@ -329,4 +385,59 @@ admin_page_header('Pengguna', 'users', $branch, $branches, $branchId);
         </div>
     </div>
 </div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const cards = Array.from(document.querySelectorAll('#listStaffMobile article.staff-card'));
+        const infoEl = document.getElementById('infoStaffMobile');
+        const pagingEl = document.getElementById('pagingStaffMobile');
+        if (!cards.length || !infoEl || !pagingEl) return;
+
+        const PER_PAGE = 2;
+        let currentPage = 1;
+
+        function createPageItem(label, targetPage, disabled = false, active = false) {
+            const li = document.createElement('li');
+            li.className = 'page-item' + (disabled ? ' disabled' : '') + (active ? ' active' : '');
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'page-link';
+            btn.textContent = label;
+            if (!disabled && !active && targetPage !== null) {
+                btn.addEventListener('click', () => {
+                    currentPage = targetPage;
+                    render();
+                });
+            }
+            li.appendChild(btn);
+            return li;
+        }
+
+        function render() {
+            const totalItems = cards.length;
+            const totalPages = Math.max(1, Math.ceil(totalItems / PER_PAGE));
+            if (currentPage > totalPages) currentPage = totalPages;
+
+            const startIdx = (currentPage - 1) * PER_PAGE;
+            const endIdx = startIdx + PER_PAGE;
+
+            cards.forEach((card, idx) => {
+                card.classList.toggle('d-none', idx < startIdx || idx >= endIdx);
+            });
+
+            infoEl.textContent = `Menampilkan ${startIdx + 1}–${Math.min(endIdx, totalItems)} dari ${totalItems} staf`;
+
+            pagingEl.innerHTML = '';
+            if (totalPages <= 1) return;
+
+            pagingEl.appendChild(createPageItem('«', currentPage - 1, currentPage === 1));
+            for (let p = 1; p <= totalPages; p++) {
+                pagingEl.appendChild(createPageItem(String(p), p, false, p === currentPage));
+            }
+            pagingEl.appendChild(createPageItem('»', currentPage + 1, currentPage === totalPages));
+        }
+
+        render();
+    });
+</script>
 <?php admin_page_footer(); ?>
