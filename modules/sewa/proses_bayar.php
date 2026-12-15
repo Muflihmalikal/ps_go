@@ -265,8 +265,9 @@ try {
         exit;
     }
 
-    $_SESSION['info_bayar'] = 'Bukti pembayaran terkirim. Operator akan memeriksanya sebentar lagi.';
-    header('Location: ' . $urlBayar);
+    $_SESSION['info_pesanan'] = 'Bukti pembayaran terkirim. Operator akan memeriksanya sebentar lagi.';
+    $_SESSION['buka_status_bayar'] = (string) $kode;
+    header('Location: ../../pelanggan/Pesanan.php?popup_bayar=' . rawurlencode($tokenKode));
     exit;
 } catch (SewaGagal $e) {
     $pesan = $e->getMessage();

@@ -121,12 +121,20 @@ if ($pesanan) {
 $info  = (string) ($_SESSION['info_pesanan'] ?? '');
 $error = (string) ($_SESSION['error_pesanan'] ?? '');
 $bukaCodKode = (string) ($_SESSION['buka_cod_pesanan'] ?? '');
-unset($_SESSION['info_pesanan'], $_SESSION['error_pesanan'], $_SESSION['buka_cod_pesanan']);
+$bukaStatusKode = (string) ($_SESSION['buka_status_bayar'] ?? '');
+unset($_SESSION['info_pesanan'], $_SESSION['error_pesanan'], $_SESSION['buka_cod_pesanan'], $_SESSION['buka_status_bayar']);
 
 if ($bukaCodKode === '' && !empty($_GET['popup_cod'])) {
     $decCod = decrypt_id((string) $_GET['popup_cod']);
     if ($decCod !== false) {
         $bukaCodKode = (string) $decCod;
+    }
+}
+
+if ($bukaStatusKode === '' && !empty($_GET['popup_bayar'])) {
+    $decBayar = decrypt_id((string) $_GET['popup_bayar']);
+    if ($decBayar !== false) {
+        $bukaStatusKode = (string) $decBayar;
     }
 }
 
@@ -413,7 +421,7 @@ include __DIR__ . '/../includes/header.php';
                 <div class="bg-light p-2 rounded-3 border h-100">
                   <strong class="text-dark d-block mb-1"><i class="bi bi-card-heading text-primary me-1"></i> Jaminan Identitas</strong>
                   <?php if ($diterima): ?>
-                    <?= e($jenisJam) ?> Fisik Asli <span class="text-success fw-medium">(<?= $antar ? 'Diverifikasi Kurir' : 'Diterima Petugas' ?>)</span>
+                    <?= e($jenisJam) ?> Fisli Asli <span class="text-success fw-medium">(<?= $antar ? 'Diverifikasi Kurir' : 'Diterima Petugas' ?>)</span>
                   <?php elseif ($r['jenis_jaminan']): ?>
                     <?= e($r['jenis_jaminan']) ?> <span class="text-danger fw-medium"><?= $antar ? '· serahkan asli ke kurir' : '· bawa asli saat mengambil' ?></span>
                   <?php else: ?>
@@ -868,8 +876,8 @@ include __DIR__ . '/../includes/header.php';
 
         <p class="small text-muted mb-0">Unit tetap ditahan untuk Anda selama proses verifikasi. Bila bukti ditolak, Anda bisa mengirim ulang dari halaman pembayaran.</p>
       </div>
-      <div class="modal-footer border-top-0 pt-0 gap-2">
-        <a href="#" id="sbLinkBayar" class="btn btn-outline-primary rounded-pill px-4">Halaman Pembayaran</a>
+      <div class="modal-footer border-top-0 pt-0">
+        
         <button type="button" class="btn btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Tutup</button>
       </div>
     </div>
@@ -1187,8 +1195,7 @@ include __DIR__ . '/../includes/header.php';
       }
     }
 
-    document.querySelectorAll('.btn-status-bayar').forEach((btn) => btn.addEventListener('click', () => {
-      const d = btn.dataset;
+    function isiModalStatusBayar(d) {
       $('sbKode').textContent = d.kode;
       $('sbPaket').textContent = d.paket;
       $('sbDurasi').textContent = d.durasi;
@@ -1205,7 +1212,20 @@ include __DIR__ . '/../includes/header.php';
           console.error('[Pesanan] barcode status bayar gagal dibuat:', err);
         }
       }
+    }
+
+    document.querySelectorAll('.btn-status-bayar').forEach((btn) => btn.addEventListener('click', () => {
+      isiModalStatusBayar(btn.dataset);
     }));
+
+    const autoBayarKode = <?= json_encode($bukaStatusKode, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    if (autoBayarKode && $('modalStatusBayar') && window.bootstrap) {
+      const pemicuBayar = Array.from(document.querySelectorAll('.btn-status-bayar')).find((el) => el.dataset.kode === autoBayarKode);
+      if (pemicuBayar) {
+        isiModalStatusBayar(pemicuBayar.dataset);
+        window.bootstrap.Modal.getOrCreateInstance($('modalStatusBayar')).show();
+      }
+    }
 
     document.querySelectorAll('.btn-detail').forEach((btn) => btn.addEventListener('click', () => {
       const d = btn.dataset;

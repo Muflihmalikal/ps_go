@@ -39,6 +39,28 @@ if (!$o) {
     exit;
 }
 
+$statusSewa  = (string)$o['status_sewa'];
+$statusBayar = $o['status_bayar'];
+$ubahMetode  = ($_GET['ubah'] ?? '') === '1';
+
+if (in_array($statusSewa, ['ditolak', 'dibatalkan'], true)) {
+    $tampilan = 'batal';
+} elseif ($statusBayar === 'lunas' || $statusSewa !== 'menunggu') {
+    $tampilan = 'lunas';
+} elseif ($statusBayar === 'menunggu_verifikasi') {
+    $tampilan = 'verifikasi';
+} elseif (($o['metode_pembayaran'] ?? '') === 'cod' && !$ubahMetode) {
+    $tampilan = 'cod';
+} else {
+    $tampilan = 'bayar';
+}
+
+if ($tampilan === 'verifikasi') {
+    $_SESSION['buka_status_bayar'] = (string)$o['id_sewa'];
+    header('Location: Pesanan.php?popup_bayar=' . rawurlencode($tokenKode));
+    exit;
+}
+
 $stmt = $pdo->prepare(
     'SELECT jenis, nama_bank, no_rekening, atas_nama, file_qris
        FROM rekening_pembayaran
@@ -60,22 +82,6 @@ $info  = (string)($_SESSION['info_bayar'] ?? '');
 $error = (string)($_SESSION['error_bayar'] ?? '');
 $old   = is_array($_SESSION['old_bayar'] ?? null) ? $_SESSION['old_bayar'] : [];
 unset($_SESSION['info_bayar'], $_SESSION['error_bayar'], $_SESSION['old_bayar']);
-
-$statusSewa  = (string)$o['status_sewa'];
-$statusBayar = $o['status_bayar'];
-$ubahMetode  = ($_GET['ubah'] ?? '') === '1';
-
-if (in_array($statusSewa, ['ditolak', 'dibatalkan'], true)) {
-    $tampilan = 'batal';
-} elseif ($statusBayar === 'lunas' || $statusSewa !== 'menunggu') {
-    $tampilan = 'lunas';
-} elseif ($statusBayar === 'menunggu_verifikasi') {
-    $tampilan = 'verifikasi';
-} elseif (($o['metode_pembayaran'] ?? '') === 'cod' && !$ubahMetode) {
-    $tampilan = 'cod';
-} else {
-    $tampilan = 'bayar';
-}
 
 $nominal = (int)round((float)$o['total_biaya']);
 $sisaDetik = $o['sisa_detik'] !== null ? (int)$o['sisa_detik'] : null;
@@ -360,10 +366,6 @@ if ($qris !== null) {
                         <i class="bi bi-x-circle-fill text-danger fs-1"></i>
                         <h4 class="fw-bold mt-2 mb-1">Pesanan Dibatalkan</h4>
                         <p class="text-muted mb-0"><?= e($o['alasan_penolakan'] ?: 'Pesanan ini sudah tidak berlaku.') ?></p>
-                    <?php elseif ($tampilan === 'verifikasi'): ?>
-                        <i class="bi bi-hourglass-split text-warning fs-1"></i>
-                        <h4 class="fw-bold mt-2 mb-1">Menunggu Verifikasi</h4>
-                        <p class="text-muted mb-0">Bukti pembayaran Anda sudah terkirim dan sedang diperiksa operator.</p>
                     <?php elseif ($tampilan === 'cod'): ?>
                         <i class="bi bi-cash-coin text-info fs-1"></i>
                         <h4 class="fw-bold mt-2 mb-1">Bayar di Toko</h4>
@@ -403,9 +405,7 @@ if ($qris !== null) {
                     <div class="col-6 text-end fw-bold text-primary"><?= e($rp($nominal)) ?></div>
                 </div>
 
-                <?php if ($tampilan === 'verifikasi'): ?>
-                    <p class="small text-muted">Unit tetap ditahan untuk Anda selama proses verifikasi. Bila bukti ditolak, Anda bisa mengirim ulang dari halaman ini.</p>
-                <?php elseif ($tampilan === 'cod'): ?>
+                <?php if ($tampilan === 'cod'): ?>
                     <p class="small text-muted">Datang ke <strong><?= e($o['nama_cabang']) ?></strong> (<?= e($o['alamat']) ?>) pada jadwal mulai sewa, bawa jaminan asli (KTP / SIM), dan bayar tunai sebesar <strong><?= e($rp($nominal)) ?></strong> ke operator.</p>
                 <?php elseif ($tampilan === 'lunas'): ?>
                     <?php if ($isDelivery): ?>
